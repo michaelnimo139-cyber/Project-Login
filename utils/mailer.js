@@ -3,28 +3,47 @@ const { Resend } = require('resend');
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 /**
- * Deeply extracts a clean email address from strings, objects, or formatted headers.
+ * Robustly parses any object, nested object, or string to extract a clean email string.
  */
 function extractEmail(to) {
   if (!to) return 'michaelnimo139@gmail.com';
-  
-  if (typeof to === 'string') {
-    // Extract email inside angle brackets <email@domain.com> if present
-    const match = to.match(/<([^>]+)>/);
-    if (match && match[1]) {
-      return match[1].trim();
+
+  // If it's an object, search inside it for an email property
+  if (typeof to === 'object' && to !== null) {
+    // Check common nested object paths
+    const possibleEmail = 
+      to.email || 
+      to.to || 
+      to.recipient || 
+      (to.user && to.user.email) || 
+      (to.data && to.data.email);
+
+    if (possibleEmail) {
+      return extractEmail(possibleEmail);
     }
-    return to.trim();
-  }
-  
-  if (typeof to === 'object') {
-    const emailProp = to.email || to.mail || to.address;
-    if (emailProp) {
-      return extractEmail(emailProp);
+
+    // Try finding any property value in the object that looks like an email
+    const strObj = JSON.stringify(to);
+    const match = strObj.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    if (match) {
+      return match[0];
     }
   }
-  
-  return String(to).trim();
+
+  // Convert to string and handle "Name <email@domain.com>" format
+  const str = String(to).trim();
+  const angleBracketMatch = str.match(/<([^>]+)>/);
+  if (angleBracketMatch && angleBracketMatch[1]) {
+    return angleBracketMatch[1].trim();
+  }
+
+  // Handle direct "email@domain.com" or formatted string
+  const emailMatch = str.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  if (emailMatch) {
+    return emailMatch[0];
+  }
+
+  return 'michaelnimo139@gmail.com';
 }
 
 /**
@@ -40,11 +59,11 @@ async function sendMail({ to, subject, html, text }) {
     const fromAddress = process.env.EMAIL_FROM || 'Secure Login Portal <onboarding@resend.dev>';
     const recipientEmail = extractEmail(to);
 
-    console.log('[RESEND DISPATCH] Cleaned recipient email:', recipientEmail);
+    console.log('[RESEND DISPATCH] Final recipient email:', recipientEmail);
 
     const response = await resend.emails.send({
       from: fromAddress,
-      to: [recipientEmail], // Resend SDK requires an array or clean string
+      to: [recipientEmail],
       subject: subject,
       html: html,
       text: text,
