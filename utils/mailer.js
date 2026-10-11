@@ -25,6 +25,7 @@ function createTransporter() {
       host: process.env.SMTP_HOST,
       port: parseInt(process.env.SMTP_PORT || '587', 10),
       secure: process.env.SMTP_SECURE === 'true',
+      family: 4, // <-- Add this here
       auth: {
         user: emailUser,
         pass: emailPass
@@ -34,13 +35,13 @@ function createTransporter() {
 
   return nodemailer.createTransport({
     service: 'gmail',
+    family: 4, // <-- And add this here
     auth: {
       user: emailUser,
       pass: emailPass
     }
   });
 }
-
 /**
  * Checks whether live SMTP credentials are fully configured
  * @returns {boolean}
