@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Two-Factor Verification | 2FA OTP</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <div class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-badge">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          Second Factor Authentication
+        </div>
+        <h1 class="auth-title">Verify Your Identity</h1>
+        <p class="auth-subtitle">Password accepted. A 6-Digit code has been sent to your registered email address</p>
+      </div>
+
+      <!-- Simulated Dispatch Alert / Preview for Live Testing Demonstration -->
+      <!--<div id="otpSimulatorBanner" class="otp-simulator-banner">
+        <div class="otp-simulator-title">
+          <span>📨 Simulated 2FA Dispatch</span>
+          <span style="font-size: 0.7rem; color: #818cf8;">EXPIRES IN 5 MIN</span>
+        </div>
+        <div class="otp-code-display" id="otpPreviewDisplay">
+          ------
+        </div>
+        <div class="otp-simulator-note">
+          Simulating real SMS/Email dispatch. In a live system, this code is transmitted out-of-band and verified against a server-side SHA-256 hash.
+        </div>
+      </div> -->
+
+      <div id="alertBox" class="alert alert-danger" style="display: none;"></div>
+
+      <form id="otpForm">
+        <div class="form-group">
+          <label for="otp">Enter 6-Digit One-Time Code</label>
+          <input 
+            type="text" 
+            id="otp" 
+            name="otp" 
+            class="input-control" 
+            placeholder="123456" 
+            maxlength="6" 
+            pattern="[0-9]{6}" 
+            required 
+            autocomplete="one-time-code"
+            style="font-size: 1.4rem; letter-spacing: 0.25rem; text-align: center; font-family: monospace;"
+            autofocus
+          >
+          <div class="input-hint" id="attemptsHint" style="text-align: center;">Maximum 3 attempts permitted</div>
+        </div>
+
+        <button type="submit" id="verifyBtn" class="btn btn-primary" style="margin-top: 1rem;">
+          <span>Verify & Unlock Dashboard</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </button>
+
+        <div style="display: flex; gap: 0.75rem; margin-top: 1rem;">
+          <button type="button" id="resendBtn" class="btn btn-secondary btn-sm" style="flex: 1;">
+            Resend Code
+          </button>
+          <a href="/login.html" class="btn btn-outline btn-sm" style="flex: 1; text-align: center;">
+            Cancel
+          </a>
+        </div>
+      </form>
+
+      <div class="credentials-box" style="margin-top: 1.5rem;">
+        <div class="credentials-box-title">🛡️ Security Concept Demonstration</div>
+        <p style="font-size: 0.75rem; color: #94a3b8; line-height: 1.4;">
+          The plain OTP code is never saved to the database. The server hashes it using SHA-256 and compares it with constant-time equality checks to prevent timing attacks.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/auth.js"></script>
+</body>
+</html>

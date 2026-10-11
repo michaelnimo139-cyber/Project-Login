@@ -1,0 +1,9 @@
+# Ignore sensitive environment variables and dependencies
+node_modules/
+.env
+
+# Ignore live active database file to avoid write collisions
+database/database.sqlite
+
+# Allow and track backup snapshots for GitHub cloud backups
+!backups/*.sqlite

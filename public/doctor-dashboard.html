@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doctor Portal - Hospital Management System</title>
+    <link rel="stylesheet" href="/css/style.css"> <!-- Link your existing CSS -->
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #eee; padding-bottom: 15px; margin-bottom: 25px; }
+        h1 { color: #2c3e50; margin: 0; }
+        .badge { background: #3498db; color: white; padding: 5px 12px; border-radius: 12px; font-size: 0.85rem; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px 15px; border: 1px solid #ddd; text-align: left; }
+        th { background-color: #f8f9fa; color: #333; }
+        .status-scheduled { color: #f39c12; font-weight: bold; }
+        .status-completed { color: #27ae60; font-weight: bold; }
+        .btn-logout { background: #e74c3c; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
+        .btn-logout:hover { background: #c0392b; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <div>
+                <h1>Doctor Portal</h1>
+                <p id="welcome-text">Welcome back, Doctor.</p>
+            </div>
+            <div>
+                <span class="badge" id="user-role-badge">Doctor</span>
+                <button class="btn-logout" onclick="handleLogout()">Logout</button>
+            </div>
+        </header>
+
+        <section>
+            <h2>Assigned Patient Appointments</h2>
+            <div id="appointments-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Patient Name</th>
+                            <th>Phone</th>
+                            <th>Appointment Date</th>
+                            <th>Status</th>
+                            <th>Clinical Notes</th>
+                        </tr>
+                    <thead id="appointments-list">
+                        <!-- Data will be populated dynamically via JavaScript -->
+                        <tr>
+                            <td colspan="5" style="text-align: center;">Loading appointments...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // Fetch doctor data and appointments securely on page load
+        async function loadDoctorDashboard() {
+            try {
+                const response = await fetch('/hospital/api/doctor/data');
+                if (response.status === 401 || response.status === 403) {
+                    window.location.href = '/login.html?error=unauthorized';
+                    return;
+                }
+                const data = await response.json();
+                
+                document.getElementById('welcome-text').innerText = `Welcome back, Dr. ${data.user.username}`;
+                
+                const listEl = document.getElementById('appointments-list');
+                if (data.appointments.length === 0) {
+                    listEl.innerHTML = '<tr><td colspan="5" style="text-align: center;">No appointments scheduled.</td></tr>';
+                    return;
+                }
+
+                listEl.innerHTML = data.appointments.map(app => `
+                    <tr>
+                        <td>${app.patient_name}</td>
+                        <td>${app.phone || 'N/A'}</td>
+                        <td>${app.appointment_date}</td>
+                        <td class="status-${app.status.toLowerCase()}">${app.status}</td>
+                        <td>${app.notes || 'No notes added'}</td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                console.error('Failed to load dashboard data:', err);
+            }
+        }
+
+        async function handleLogout() {
+            await fetch('/auth/logout', { method: 'POST' });
+            window.location.href = '/login.html';
+        }
+
+        loadDoctorDashboard();
+    </script>
+</body>
+</html>

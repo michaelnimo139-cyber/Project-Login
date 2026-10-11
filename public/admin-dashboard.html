@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard | Role-Based Authorization</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <a href="/admin-dashboard.html" class="nav-brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="2">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        <path d="M9 12l2 2 4-4"></path>
+      </svg>
+      Secure Portal <span style="font-size: 0.8rem; color: #f43f5e; font-weight: 700;">| Administrator Control Panel</span>
+    </a>
+    <div class="nav-user">
+      <span class="user-badge badge-admin">ROLE: ADMINISTRATOR</span>
+      <span id="navAdminUsername" style="font-size: 0.9rem; font-weight: 600; color: #f1f5f9;">Loading...</span>
+      <button id="adminLogoutBtn" class="btn btn-secondary btn-sm">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Header -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 2rem;">
+      <div>
+        <h1 style="font-size: 1.75rem; font-weight: 800; color: #ffffff;">System Administration & Security Monitor</h1>
+        <p style="color: #94a3b8; font-size: 0.95rem;">Full visibility into user identity records, authentication logs, and role authorization.</p>
+      </div>
+      <div>
+        <button id="refreshBtn" class="btn btn-secondary btn-sm">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          Refresh Data
+        </button>
+      </div>
+    </div>
+
+    <!-- Alert / Toast Container -->
+    <div id="adminAlert" class="alert alert-info" style="display: none;"></div>
+
+    <!-- Security Metrics Grid -->
+    <div class="dashboard-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Users</div>
+        <div class="stat-value" id="statTotalUsers">-</div>
+        <div class="stat-desc">Registered identities in SQLite database</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Active Sessions</div>
+        <div class="stat-value" id="statActiveSessions" style="color: #10b981;">-</div>
+        <div class="stat-desc">Signed HttpOnly session tokens</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Administrators</div>
+        <div class="stat-value" id="statAdminCount" style="color: #f43f5e;">-</div>
+        <div class="stat-desc">Accounts with full RBAC access</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Security Alerts</div>
+        <div class="stat-value" id="statSecurityAlerts" style="color: #f59e0b;">-</div>
+        <div class="stat-desc">Failed logins & unauthorized attempts</div>
+      </div>
+    </div>
+
+    <!-- Section 1: User Identity & Role Management -->
+    <div style="margin-bottom: 2.5rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h2 style="font-size: 1.25rem; font-weight: 700; color: #ffffff;">User Identity & Role Authorization Management</h2>
+        <span style="font-size: 0.8rem; color: #94a3b8;">Server-enforced role assignments</span>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Username</th>
+              <th>Email Address</th>
+              <th>Current Role</th>
+              <th>Account Status</th>
+              <th>Registered</th>
+              <th>Last Login</th>
+              <th>Admin Actions</th>
+            </tr>
+          </thead>
+          <tbody id="usersTableBody">
+            <tr>
+              <td colspan="8" style="text-align: center; color: #94a3b8;">Loading user database...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Section 2: Real-Time Security Audit Logs -->
+    <div style="margin-bottom: 2.5rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h2 style="font-size: 1.25rem; font-weight: 700; color: #ffffff;">System-Wide Security Audit Logs</h2>
+        <span style="font-size: 0.8rem; color: #94a3b8;">Tracks identification, 2FA events, and authorization failures</span>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Event Type</th>
+              <th>User / Identifier</th>
+              <th>Result</th>
+              <th>IP Address</th>
+              <th>Event Details</th>
+            </tr>
+          </thead>
+          <tbody id="auditLogsTableBody">
+            <tr>
+              <td colspan="6" style="text-align: center; color: #94a3b8;">Loading security audit trail...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/admin.js"></script>
+</body>
+</html>

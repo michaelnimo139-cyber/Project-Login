@@ -1,0 +1,34 @@
+{
+  "name": "secure-login-auth-system",
+  "version": "1.0.0",
+  "description": "Secure Login Authentication System demonstrating Salt, Pepper, 2FA OTP, and Role-Based Access Control",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node test/test-auth.js && node test/test-http.js"
+  },
+  "keywords": [
+    "security",
+    "authentication",
+    "2fa",
+    "bcrypt",
+    "salt",
+    "pepper",
+    "rbac"
+  ],
+  "author": "Hospital Management System Project",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.7",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.1",
+    "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^10.0.16",
+    "passport": "^0.7.0",
+    "passport-google-oauth20": "^2.0.0"
+  }
+}

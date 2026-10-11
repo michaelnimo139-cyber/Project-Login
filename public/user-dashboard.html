@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Dashboard | Standard Portal</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <a href="/user-dashboard.html" class="nav-brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      Secure Portal <span style="font-size: 0.8rem; color: #94a3b8; font-weight: normal;">| Normal User View</span>
+    </a>
+    <div class="nav-user">
+      <span class="user-badge badge-user">ROLE: NORMAL USER</span>
+      <span id="navUsername" style="font-size: 0.9rem; font-weight: 600; color: #f1f5f9;">Loading...</span>
+      <button id="logoutBtn" class="btn btn-secondary btn-sm">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Welcome Header -->
+    <div style="margin-bottom: 2rem;">
+      <h1 style="font-size: 1.75rem; font-weight: 800; color: #ffffff;">Welcome, <span id="userDisplayName">User</span></h1>
+      <p style="color: #94a3b8; font-size: 0.95rem;">You are authenticated under the standard user authorization tier.</p>
+    </div>
+
+    <!-- Security Architecture Summary -->
+    <div class="sec-card">
+      <h2 class="sec-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        Security Architecture Protecting Your Account
+      </h2>
+      <div class="sec-list">
+        <div class="sec-item">
+          <div class="sec-item-title">1. Unique Identification</div>
+          <div class="sec-item-desc">Account bound to unique username & verified email with strict database uniqueness.</div>
+        </div>
+        <div class="sec-item">
+          <div class="sec-item-title">2. Bcrypt Random Salt</div>
+          <div class="sec-item-desc">Cryptographically unique 128-bit salt generated per account to defeat rainbow tables.</div>
+        </div>
+        <div class="sec-item">
+          <div class="sec-item-title">3. Server-Side Pepper</div>
+          <div class="sec-item-desc">HMAC-SHA256 pepper key stored strictly in server environment variable (.env).</div>
+        </div>
+        <div class="sec-item">
+          <div class="sec-item-title">4. Two-Factor Authentication</div>
+          <div class="sec-item-desc">Temporary 6-digit OTP verified in constant time and stored only as SHA-256 hashes.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- User Information & RBAC Testing -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+      <!-- Profile Card -->
+      <div class="stat-card">
+        <div class="stat-label">Account Details</div>
+        <div style="margin-top: 1rem; display: flex; flex-direction: column; gap: 0.75rem;">
+          <div><strong style="color: #94a3b8;">Username:</strong> <span id="profileUsername" style="color: #fff;">-</span></div>
+          <div><strong style="color: #94a3b8;">Email:</strong> <span id="profileEmail" style="color: #fff;">-</span></div>
+          <div><strong style="color: #94a3b8;">Assigned Role:</strong> <span class="status-tag status-active">Normal User</span></div>
+          <div><strong style="color: #94a3b8;">Account Created:</strong> <span id="profileCreated" style="color: #cbd5e1;">-</span></div>
+          <div><strong style="color: #94a3b8;">Last Authentication:</strong> <span id="profileLastLogin" style="color: #cbd5e1;">-</span></div>
+        </div>
+      </div>
+
+      <!-- RBAC Test Card -->
+      <div class="stat-card" style="border-color: #f59e0b;">
+        <div class="stat-label" style="color: #f59e0b;">🛡️ Server-Side Authorization Test</div>
+        <p style="font-size: 0.85rem; color: #94a3b8; margin: 0.75rem 0;">
+          As a normal user, you are not authorized to view the Administrator Dashboard. Test whether the server truly enforces authorization instead of just hiding UI links!
+        </p>
+        <button id="testUnauthorizedBtn" class="btn btn-secondary" style="border-color: #f59e0b; color: #fde68a;">
+          Attempt Admin Access (Simulate Privilege Escalation)
+        </button>
+        <div id="testResultBox" style="margin-top: 0.75rem; font-size: 0.8rem; display: none;"></div>
+      </div>
+    </div>
+
+    <!-- Personal Activity Audit Table -->
+    <div style="margin-top: 2rem;">
+      <h2 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem; color: #ffffff;">Your Security Activity Log</h2>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Security Event</th>
+              <th>Status</th>
+              <th>IP Address</th>
+              <th>Event Details</th>
+            </tr>
+          </thead>
+          <tbody id="userActivityTableBody">
+            <tr>
+              <td colspan="5" style="text-align: center; color: #94a3b8;">Loading audit activity...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/user.js"></script>
+</body>
+</html>

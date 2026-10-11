@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>403 Forbidden | Access Denied</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="bg-glow"></div>
+
+  <div class="auth-wrapper">
+    <div class="auth-card" style="text-align: center; border-color: #ef4444;">
+      <div style="width: 64px; height: 64px; border-radius: 50%; background: rgba(239, 68, 68, 0.2); border: 2px solid #ef4444; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem auto;">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+        </svg>
+      </div>
+
+      <div class="auth-badge" style="background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4);">
+        HTTP 403 FORBIDDEN
+      </div>
+
+      <h1 class="auth-title" style="color: #ef4444;">Access Denied</h1>
+      <p style="color: #cbd5e1; font-size: 0.95rem; margin-bottom: 1.5rem;">
+        You do not possess the required <strong>Administrator</strong> privileges to access this resource.
+      </p>
+
+      <div class="alert alert-warning" style="text-align: left; font-size: 0.825rem; line-height: 1.4;">
+        <div>
+          <strong>Server-Side RBAC Enforcement:</strong><br>
+          This restriction is verified and blocked directly by the Express server middleware (<code>requireRole('admin')</code>). Even if an unauthorized user crafts a direct HTTP request or modifies frontend client code, server-side authorization stops the request and records the incident in the security audit log.
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1.5rem;">
+        <a href="/user-dashboard.html" class="btn btn-primary">
+          Return to User Dashboard
+        </a>
+        <a href="/login.html" class="btn btn-secondary">
+          Log in with an Admin Account
+        </a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
