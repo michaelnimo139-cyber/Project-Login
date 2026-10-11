@@ -13,10 +13,13 @@ async function sendMail({ to, subject, html, text }) {
 
   try {
     const fromAddress = process.env.EMAIL_FROM || 'Secure Login Portal <onboarding@resend.dev>';
+    
+    // Ensure `toAddress` is a plain email string
+    const recipient = Array.isArray(to) ? to[0] : to;
 
     const response = await resend.emails.send({
       from: fromAddress,
-      to: [to],
+      to: recipient,
       subject: subject,
       html: html,
       text: text,
@@ -39,8 +42,10 @@ async function sendMail({ to, subject, html, text }) {
  * Convenience helper called by routes/auth.js
  */
 async function sendOtpEmail(to, otp) {
+  const recipientEmail = typeof to === 'string' ? to : (to && to.email ? to.email : String(to));
+
   return await sendMail({
-    to,
+    to: recipientEmail,
     subject: 'Secure Login Verification Code',
     html: `
       <div style="font-family: Arial, sans-serif; padding: 20px; background: #f4f6f9; border-radius: 8px; color: #333;">
