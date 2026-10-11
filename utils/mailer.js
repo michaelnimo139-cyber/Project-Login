@@ -8,9 +8,7 @@ const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KE
 function extractEmail(to) {
   if (!to) return 'michaelnimo139@gmail.com';
 
-  // If it's an object, search inside it for an email property
   if (typeof to === 'object' && to !== null) {
-    // Check common nested object paths
     const possibleEmail = 
       to.email || 
       to.to || 
@@ -22,7 +20,6 @@ function extractEmail(to) {
       return extractEmail(possibleEmail);
     }
 
-    // Try finding any property value in the object that looks like an email
     const strObj = JSON.stringify(to);
     const match = strObj.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     if (match) {
@@ -30,14 +27,12 @@ function extractEmail(to) {
     }
   }
 
-  // Convert to string and handle "Name <email@domain.com>" format
   const str = String(to).trim();
   const angleBracketMatch = str.match(/<([^>]+)>/);
   if (angleBracketMatch && angleBracketMatch[1]) {
     return angleBracketMatch[1].trim();
   }
 
-  // Handle direct "email@domain.com" or formatted string
   const emailMatch = str.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   if (emailMatch) {
     return emailMatch[0];
@@ -83,10 +78,27 @@ async function sendMail({ to, subject, html, text }) {
 }
 
 /**
- * Convenience helper called by routes/auth.js
+ * Flexible wrapper that dynamically resolves the target email and 6-digit OTP code 
+ * regardless of argument ordering from routes/auth.js
  */
-async function sendOtpEmail(to, otp) {
-  const recipientEmail = extractEmail(to);
+async function sendOtpEmail(arg1, arg2) {
+  let recipient = arg1;
+  let code = arg2;
+
+  // If arg1 looks like a numeric code (e.g. 576278 or '576278'), swap them
+  if (typeof arg1 === 'number' || (typeof arg1 === 'string' && /^\d{4,8}$/.test(arg1.trim()))) {
+    code = arg1;
+    recipient = arg2;
+  }
+
+  // Handle single object argument e.g. sendOtpEmail({ to, otp })
+  if (typeof arg1 === 'object' && arg1 !== null) {
+    if (arg1.otp || arg1.code) code = arg1.otp || arg1.code;
+    if (arg1.to || arg1.email || arg1.user) recipient = arg1.to || arg1.email || arg1.user;
+  }
+
+  const finalOtp = String(code || '').trim();
+  const recipientEmail = extractEmail(recipient);
 
   return await sendMail({
     to: recipientEmail,
@@ -96,12 +108,12 @@ async function sendOtpEmail(to, otp) {
         <h2 style="color: #2563eb;">Authentication Code</h2>
         <p>Your one-time verification code is:</p>
         <div style="font-size: 28px; font-weight: bold; background: #e0e7ff; color: #1e3a8a; padding: 12px 24px; display: inline-block; border-radius: 6px; letter-spacing: 4px; margin: 10px 0;">
-          ${otp}
+          ${finalOtp}
         </div>
         <p style="font-size: 14px; color: #666;">This code expires in 5 minutes. If you did not request this, please ignore this email.</p>
       </div>
     `,
-    text: `Your one-time verification code is: ${otp}. It expires in 5 minutes.`
+    text: `Your one-time verification code is: ${finalOtp}. It expires in 5 minutes.`
   });
 }
 
