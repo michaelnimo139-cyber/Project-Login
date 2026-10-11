@@ -3,6 +3,22 @@ const { Resend } = require('resend');
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 /**
+ * Extracts a clean raw email address (e.g. "user@domain.com") from
+ * strings like "Name <user@domain.com>" or user objects.
+ */
+function cleanEmailAddress(input) {
+  if (!input) return '';
+  let str = typeof input === 'string' ? input : (input.email || String(input));
+  
+  // Extract email inside angle brackets <email@domain.com> if present
+  const match = str.match(/<([^>]+)>/);
+  if (match && match[1]) {
+    return match[1].trim();
+  }
+  return str.trim();
+}
+
+/**
  * Sends an email using Resend API (HTTP)
  */
 async function sendMail({ to, subject, html, text }) {
@@ -13,9 +29,7 @@ async function sendMail({ to, subject, html, text }) {
 
   try {
     const fromAddress = process.env.EMAIL_FROM || 'Secure Login Portal <onboarding@resend.dev>';
-    
-    // Ensure `toAddress` is a plain email string
-    const recipient = Array.isArray(to) ? to[0] : to;
+    const recipient = cleanEmailAddress(to);
 
     const response = await resend.emails.send({
       from: fromAddress,
@@ -42,7 +56,7 @@ async function sendMail({ to, subject, html, text }) {
  * Convenience helper called by routes/auth.js
  */
 async function sendOtpEmail(to, otp) {
-  const recipientEmail = typeof to === 'string' ? to : (to && to.email ? to.email : String(to));
+  const recipientEmail = cleanEmailAddress(to);
 
   return await sendMail({
     to: recipientEmail,
