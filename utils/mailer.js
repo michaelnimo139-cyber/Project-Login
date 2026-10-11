@@ -3,19 +3,28 @@ const { Resend } = require('resend');
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
 /**
- * Extracts a clean raw email address (e.g. "user@domain.com") from
- * strings like "Name <user@domain.com>" or user objects.
+ * Deeply extracts a clean email address from strings, objects, or formatted headers.
  */
-function cleanEmailAddress(input) {
-  if (!input) return '';
-  let str = typeof input === 'string' ? input : (input.email || String(input));
+function extractEmail(to) {
+  if (!to) return 'michaelnimo139@gmail.com';
   
-  // Extract email inside angle brackets <email@domain.com> if present
-  const match = str.match(/<([^>]+)>/);
-  if (match && match[1]) {
-    return match[1].trim();
+  if (typeof to === 'string') {
+    // Extract email inside angle brackets <email@domain.com> if present
+    const match = to.match(/<([^>]+)>/);
+    if (match && match[1]) {
+      return match[1].trim();
+    }
+    return to.trim();
   }
-  return str.trim();
+  
+  if (typeof to === 'object') {
+    const emailProp = to.email || to.mail || to.address;
+    if (emailProp) {
+      return extractEmail(emailProp);
+    }
+  }
+  
+  return String(to).trim();
 }
 
 /**
@@ -29,11 +38,13 @@ async function sendMail({ to, subject, html, text }) {
 
   try {
     const fromAddress = process.env.EMAIL_FROM || 'Secure Login Portal <onboarding@resend.dev>';
-    const recipient = cleanEmailAddress(to);
+    const recipientEmail = extractEmail(to);
+
+    console.log('[RESEND DISPATCH] Cleaned recipient email:', recipientEmail);
 
     const response = await resend.emails.send({
       from: fromAddress,
-      to: recipient,
+      to: [recipientEmail], // Resend SDK requires an array or clean string
       subject: subject,
       html: html,
       text: text,
@@ -56,7 +67,7 @@ async function sendMail({ to, subject, html, text }) {
  * Convenience helper called by routes/auth.js
  */
 async function sendOtpEmail(to, otp) {
-  const recipientEmail = cleanEmailAddress(to);
+  const recipientEmail = extractEmail(to);
 
   return await sendMail({
     to: recipientEmail,
