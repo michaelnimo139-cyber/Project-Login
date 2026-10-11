@@ -35,11 +35,33 @@ async function sendMail({ to, subject, html, text }) {
   }
 }
 
+/**
+ * Convenience helper called by routes/auth.js
+ */
+async function sendOtpEmail(to, otp) {
+  return await sendMail({
+    to,
+    subject: 'Secure Login Verification Code',
+    html: `
+      <div style="font-family: Arial, sans-serif; padding: 20px; background: #f4f6f9; border-radius: 8px; color: #333;">
+        <h2 style="color: #2563eb;">Authentication Code</h2>
+        <p>Your one-time verification code is:</p>
+        <div style="font-size: 28px; font-weight: bold; background: #e0e7ff; color: #1e3a8a; padding: 12px 24px; display: inline-block; border-radius: 6px; letter-spacing: 4px; margin: 10px 0;">
+          ${otp}
+        </div>
+        <p style="font-size: 14px; color: #666;">This code expires in 5 minutes. If you did not request this, please ignore this email.</p>
+      </div>
+    `,
+    text: `Your one-time verification code is: ${otp}. It expires in 5 minutes.`
+  });
+}
+
 function isMailerConfigured() {
   return Boolean(process.env.RESEND_API_KEY);
 }
 
 module.exports = {
   sendMail,
+  sendOtpEmail,
   isMailerConfigured
 };
