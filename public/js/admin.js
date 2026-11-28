@@ -6,12 +6,74 @@
 document.addEventListener('DOMContentLoaded', () => {
   loadAdminDashboard();
 
+  // Backup button handler
+  const backupBtn = document.getElementById('backupBtn');
+  if (backupBtn) {
+    backupBtn.addEventListener('click', async () => {
+      backupBtn.textContent = 'Generating Snapshot...';
+      try {
+        const res = await fetch('/hospital/admin/backup', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          showAdminAlert(data.message, 'success');
+        } else {
+          showAdminAlert('Backup failed: ' + (data.error || 'Unknown error'), 'danger');
+        }
+      } catch (err) {
+        showAdminAlert('Server error during backup request.', 'danger');
+      } finally {
+        backupBtn.textContent = '📥 Trigger Database Backup Snapshot';
+      }
+    });
+  }
   // Refresh button
   const refreshBtn = document.getElementById('refreshBtn');
   if (refreshBtn) {
     refreshBtn.addEventListener('click', () => {
       loadAdminDashboard();
       showAdminAlert('Dashboard data refreshed.', 'info');
+    });
+  }
+
+  // Add User Modal
+  const addUserBtn = document.getElementById('addUserBtn');
+  const addUserModal = document.getElementById('addUserModal');
+  const closeModalBtn = document.getElementById('closeModalBtn');
+  const addUserForm = document.getElementById('addUserForm');
+
+  if (addUserBtn) {
+    addUserBtn.addEventListener('click', () => addUserModal.style.display = 'block');
+  }
+  if (closeModalBtn) {
+    closeModalBtn.addEventListener('click', () => addUserModal.style.display = 'none');
+  }
+  if (addUserForm) {
+    addUserForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = document.getElementById('newUsername').value;
+        const email = document.getElementById('newEmail').value;
+        const password = document.getElementById('newPassword').value;
+        const role = document.getElementById('newRole').value;
+
+        try {
+            const response = await fetch('/hospital/api/admin/users', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, email, password, role })
+            });
+            const data = await response.json();
+            if(data.success) {
+                showAdminAlert(data.message, 'success');
+                addUserModal.style.display = 'none';
+                addUserForm.reset();
+                loadAdminDashboard();
+            } else {
+                showAdminAlert(data.error, 'danger');
+            }
+        } catch(err) {
+            console.error('[ADD_USER_FRONTEND_ERROR]', err);
+            showAdminAlert('Error provisioning user.', 'danger');
+        }
     });
   }
 
@@ -92,7 +154,7 @@ function renderUsersTable(users) {
   }
 
   tbody.innerHTML = users.map(user => {
-    const isUserRole = user.role === 'user';
+    const isPatientRole = user.role === 'patient';
     const isActive = user.status === 'active';
 
     return `
@@ -113,21 +175,16 @@ function renderUsersTable(users) {
         <td style="font-size: 0.8rem; color: #94a3b8;">${new Date(user.created_at).toLocaleDateString()}</td>
         <td style="font-size: 0.8rem; color: #94a3b8;">${user.last_login ? new Date(user.last_login).toLocaleTimeString() : 'Never'}</td>
         <td>
-          <div style="display: flex; gap: 0.5rem;">
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            ${user.role !== 'admin' ? `
             <button 
-              class="btn-sm ${isUserRole ? 'btn-primary' : 'btn-secondary'}" 
-              onclick="toggleRole(${user.id}, '${isUserRole ? 'admin' : 'user'}')"
-              title="Change authorization role"
+              class="btn-sm btn-danger" 
+              style="background-color: #ef4444;"
+              onclick="deleteAndArchiveUser(${user.id})"
+              title="Archive to secondary database and delete"
             >
-              ${isUserRole ? 'Promote to Admin' : 'Demote to User'}
-            </button>
-            <button 
-              class="btn-sm ${isActive ? 'btn-danger' : 'btn-secondary'}" 
-              onclick="toggleStatus(${user.id}, '${isActive ? 'locked' : 'active'}')"
-              title="Change account lock status"
-            >
-              ${isActive ? 'Lock' : 'Unlock'}
-            </button>
+              Delete & Archive
+            </button>` : '<span style="color: #64748b; font-size: 0.8rem;">Protected Admin</span>'}
           </div>
         </td>
       </tr>
@@ -161,44 +218,6 @@ function renderAuditLogsTable(logs) {
   }).join('');
 }
 
-async function toggleRole(userId, newRole) {
-  try {
-    const response = await fetch(`/api/admin/users/${userId}/role`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newRole })
-    });
-    const data = await response.json();
-    if (response.ok && data.success) {
-      showAdminAlert(data.message, 'success');
-      loadAdminDashboard();
-    } else {
-      showAdminAlert(data.error || 'Failed to update role.', 'danger');
-    }
-  } catch (err) {
-    showAdminAlert('Network error updating role.', 'danger');
-  }
-}
-
-async function toggleStatus(userId, status) {
-  try {
-    const response = await fetch(`/api/admin/users/${userId}/status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status })
-    });
-    const data = await response.json();
-    if (response.ok && data.success) {
-      showAdminAlert(data.message, 'success');
-      loadAdminDashboard();
-    } else {
-      showAdminAlert(data.error || 'Failed to update status.', 'danger');
-    }
-  } catch (err) {
-    showAdminAlert('Network error updating status.', 'danger');
-  }
-}
-
 function escapeHtml(str) {
   if (!str) return '';
   return str
@@ -206,4 +225,19 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+async function deleteAndArchiveUser(userId) {
+  if (!confirm('Are you sure you want to delete this user? They will be securely migrated to the secondary deleted_users database.')) return;
+  try {
+    const response = await fetch(`/hospital/admin/users/delete/${userId}`, { method: 'POST' });
+    const data = await response.json();
+    if (response.ok && data.success) {
+      showAdminAlert(data.message, 'success');
+      loadAdminDashboard();
+    } else {
+      showAdminAlert(data.error || 'Failed to archive and delete user.', 'danger');
+    }
+  } catch (err) {
+    showAdminAlert('Network error during user deletion.', 'danger');
+  }
 }

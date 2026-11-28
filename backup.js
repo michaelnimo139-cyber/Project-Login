@@ -1,33 +1,61 @@
+require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const { createClient } = require('@libsql/client');
 
-const sourceDb = path.join(__dirname, 'database', 'database.sqlite');
-const backupDir = path.join(__dirname, 'backups');
-const dbDir = path.dirname(sourceDb);
+async function exportDatabase(client) {
+  const tablesResult = await client.execute({
+    sql: `SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+          ORDER BY name`
+  });
+  const tables = {};
 
-// Ensure the database directory exists locally
-if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
+  for (const { name } of tablesResult.rows) {
+    const result = await client.execute({ sql: `SELECT * FROM "${name.replace(/"/g, '""')}"` });
+    tables[name] = result.rows;
+  }
+
+  return tables;
 }
 
-// If database.sqlite doesn't exist (e.g. on a fresh GitHub Actions runner), create an empty placeholder so the backup succeeds
-if (!fs.existsSync(sourceDb)) {
-    fs.writeFileSync(sourceDb, '');
-    console.log('⚠️ No live database found. Created an empty placeholder database for the backup.');
-}
+async function createBackup() {
+  if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_DELETED_DB_URL) {
+    throw new Error('TURSO_DATABASE_URL and TURSO_DELETED_DB_URL must be configured.');
+  }
 
-if (!fs.existsSync(backupDir)) {
+  const primaryDb = createClient({
+    url: process.env.TURSO_DATABASE_URL,
+    authToken: process.env.TURSO_AUTH_TOKEN
+  });
+  const archiveDb = createClient({
+    url: process.env.TURSO_DELETED_DB_URL,
+    authToken: process.env.TURSO_DELETED_DB_TOKEN
+  });
+
+  try {
+    const snapshot = {
+      createdAt: new Date().toISOString(),
+      databases: {
+        primary: await exportDatabase(primaryDb),
+        deletedUsers: await exportDatabase(archiveDb)
+      }
+    };
+    const backupDir = path.join(__dirname, 'backups');
     fs.mkdirSync(backupDir, { recursive: true });
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupPath = path.join(backupDir, `turso-backup-${timestamp}.json`);
+    fs.writeFileSync(backupPath, JSON.stringify(snapshot, (_, value) => (
+      typeof value === 'bigint' ? value.toString() : value
+    ), 2));
+    console.log(`Turso data export created at: ${backupPath}`);
+  } finally {
+    await Promise.all([primaryDb.close(), archiveDb.close()]);
+  }
 }
 
-const dateStr = new Date().toISOString().split('T')[0];
-const destinationDb = path.join(backupDir, `db-backup-${dateStr}.sqlite`);
-
-fs.copyFile(sourceDb, destinationDb, (err) => {
-    if (err) {
-        console.error('❌ Database backup failed:', err);
-        process.exit(1);
-    } else {
-        console.log(`✅ Safe backup created at: ${destinationDb}`);
-    }
+createBackup().catch(err => {
+  console.error('Turso data export failed:', err);
+  process.exitCode = 1;
 });

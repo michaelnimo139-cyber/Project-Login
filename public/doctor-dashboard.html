@@ -1,101 +1,119 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Doctor Portal - Hospital Management System</title>
-    <link rel="stylesheet" href="/css/style.css"> <!-- Link your existing CSS -->
-    <style>
-        body { font-family: Arial, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; }
-        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
-        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #eee; padding-bottom: 15px; margin-bottom: 25px; }
-        h1 { color: #2c3e50; margin: 0; }
-        .badge { background: #3498db; color: white; padding: 5px 12px; border-radius: 12px; font-size: 0.85rem; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-        th, td { padding: 12px 15px; border: 1px solid #ddd; text-align: left; }
-        th { background-color: #f8f9fa; color: #333; }
-        .status-scheduled { color: #f39c12; font-weight: bold; }
-        .status-completed { color: #27ae60; font-weight: bold; }
-        .btn-logout { background: #e74c3c; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
-        .btn-logout:hover { background: #c0392b; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Doctor Workspace | Project Login</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/clinical.css">
 </head>
-<body>
+<body data-clinical-role="doctor">
+  <div class="bg-glow"></div>
+  <header class="navbar">
+    <a href="/doctor-dashboard.html" class="nav-brand">CareDesk <span class="text-muted">| Doctor Workspace</span></a>
+    <div class="nav-user">
+      <span class="user-badge badge-user">DOCTOR</span>
+      <span id="clinicalUserName">Loading…</span>
+      <button id="clinicalLogout" class="btn btn-secondary btn-sm" type="button">Logout</button>
+    </div>
+  </header>
 
-    <div class="container">
-        <header>
-            <div>
-                <h1>Doctor Portal</h1>
-                <p id="welcome-text">Welcome back, Doctor.</p>
-            </div>
-            <div>
-                <span class="badge" id="user-role-badge">Doctor</span>
-                <button class="btn-logout" onclick="handleLogout()">Logout</button>
-            </div>
-        </header>
-
-        <section>
-            <h2>Assigned Patient Appointments</h2>
-            <div id="appointments-container">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Patient Name</th>
-                            <th>Phone</th>
-                            <th>Appointment Date</th>
-                            <th>Status</th>
-                            <th>Clinical Notes</th>
-                        </tr>
-                    <thead id="appointments-list">
-                        <!-- Data will be populated dynamically via JavaScript -->
-                        <tr>
-                            <td colspan="5" style="text-align: center;">Loading appointments...</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
+  <main class="container">
+    <div class="clinical-section-heading">
+      <div>
+        <h1>Clinical Care Queue</h1>
+        <p class="clinical-muted">Review triage, document the encounter, prescribe treatment, and manage admission or discharge.</p>
+      </div>
+      <button id="clinicalRefresh" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+    </div>
+    <div id="clinicalAlert" class="alert clinical-alert" hidden></div>
+    <div class="clinical-stats">
+      <article class="clinical-stat"><span>Waiting for triage</span><strong id="statWaitingTriage">0</strong></article>
+      <article class="clinical-stat"><span>Waiting for doctor</span><strong id="statWaitingDoctor">0</strong></article>
+      <article class="clinical-stat clinical-stat-emergency"><span>Emergency priority</span><strong id="statEmergencies">0</strong></article>
+      <article class="clinical-stat"><span>Admitted</span><strong id="statAdmitted">0</strong></article>
+      <article class="clinical-stat"><span>Available beds</span><strong id="statAvailableBeds">0</strong></article>
     </div>
 
-    <script>
-        // Fetch doctor data and appointments securely on page load
-        async function loadDoctorDashboard() {
-            try {
-                const response = await fetch('/hospital/api/doctor/data');
-                if (response.status === 401 || response.status === 403) {
-                    window.location.href = '/login.html?error=unauthorized';
-                    return;
-                }
-                const data = await response.json();
-                
-                document.getElementById('welcome-text').innerText = `Welcome back, Dr. ${data.user.username}`;
-                
-                const listEl = document.getElementById('appointments-list');
-                if (data.appointments.length === 0) {
-                    listEl.innerHTML = '<tr><td colspan="5" style="text-align: center;">No appointments scheduled.</td></tr>';
-                    return;
-                }
+    <nav class="clinical-tabs" aria-label="Doctor workflow">
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="queue" aria-selected="true">Patient queue</button>
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="consultation" aria-selected="false">Consultation</button>
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="admission" aria-selected="false">Admission & discharge</button>
+    </nav>
 
-                listEl.innerHTML = data.appointments.map(app => `
-                    <tr>
-                        <td>${app.patient_name}</td>
-                        <td>${app.phone || 'N/A'}</td>
-                        <td>${app.appointment_date}</td>
-                        <td class="status-${app.status.toLowerCase()}">${app.status}</td>
-                        <td>${app.notes || 'No notes added'}</td>
-                    </tr>
-                `).join('');
-            } catch (err) {
-                console.error('Failed to load dashboard data:', err);
-            }
-        }
+    <section id="workspace-queue" class="clinical-panel" data-workspace-panel="queue">
+      <h2>Priority Queue</h2>
+      <div id="doctorQueue" class="clinical-list"><p class="clinical-empty">Loading patient queue…</p></div>
+    </section>
 
-        async function handleLogout() {
-            await fetch('/auth/logout', { method: 'POST' });
-            window.location.href = '/login.html';
-        }
+    <section id="workspace-consultation" class="clinical-panel" data-workspace-panel="consultation" hidden>
+      <h2>Document Consultation</h2>
+      <p class="clinical-muted">Selected patient: <strong id="selectedPatientLabel">Choose a patient from the queue</strong></p>
+      <form id="consultationForm" class="clinical-form">
+        <div class="form-group clinical-span-two">
+          <label for="consultSymptoms">Symptoms and history</label>
+          <textarea id="consultSymptoms" class="input-control" rows="3" required maxlength="4000"></textarea>
+        </div>
+        <div class="form-group clinical-span-two">
+          <label for="consultDiagnosis">Assessment / diagnosis</label>
+          <textarea id="consultDiagnosis" class="input-control" rows="2" required maxlength="4000"></textarea>
+        </div>
+        <div class="form-group clinical-span-two">
+          <label for="consultPlan">Treatment plan</label>
+          <textarea id="consultPlan" class="input-control" rows="3" required maxlength="4000"></textarea>
+        </div>
+        <div class="form-group clinical-span-two">
+          <label for="consultLabs">Lab orders (optional)</label>
+          <textarea id="consultLabs" class="input-control" rows="2" maxlength="2000"></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">Save consultation</button>
+      </form>
 
-        loadDoctorDashboard();
-    </script>
+      <h3 class="clinical-subheading">Create prescription</h3>
+      <form id="prescriptionForm" class="clinical-form">
+        <div class="form-group">
+          <label for="medicationName">Medication</label>
+          <input id="medicationName" class="input-control" required maxlength="200">
+        </div>
+        <div class="form-group">
+          <label for="medicationDosage">Dosage</label>
+          <input id="medicationDosage" class="input-control" placeholder="e.g. 500 mg" required maxlength="100">
+        </div>
+        <div class="form-group">
+          <label for="medicationFrequency">Frequency</label>
+          <input id="medicationFrequency" class="input-control" placeholder="e.g. twice daily" required maxlength="100">
+        </div>
+        <div class="form-group">
+          <label for="medicationDuration">Duration</label>
+          <input id="medicationDuration" class="input-control" placeholder="e.g. 5 days" required maxlength="100">
+        </div>
+        <button class="btn btn-primary" type="submit">Create prescription</button>
+      </form>
+    </section>
+
+    <section id="workspace-admission" class="clinical-panel" data-workspace-panel="admission" hidden>
+      <h2>Admission & Discharge</h2>
+      <p class="clinical-muted">Select a patient from the queue first. Admission reserves an available bed in a ward.</p>
+      <form id="admissionForm" class="clinical-form">
+        <div class="form-group clinical-span-two">
+          <label for="admissionBed">Available bed</label>
+          <select id="admissionBed" class="input-control" required></select>
+        </div>
+        <button class="btn btn-primary" type="submit">Admit and assign bed</button>
+      </form>
+      <button id="dischargePatientBtn" class="btn btn-danger" type="button" disabled>Discharge selected patient and release bed</button>
+    </section>
+  </main>
+
+  <div id="patientChartModal" class="clinical-modal" hidden>
+    <section class="clinical-modal-card" role="dialog" aria-modal="true" aria-labelledby="patientChartTitle">
+      <div class="clinical-modal-heading">
+        <h2 id="patientChartTitle">Patient Chart</h2>
+        <button id="closePatientChart" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div id="patientChartContent" class="clinical-chart-content"></div>
+    </section>
+  </div>
+  <script src="/js/clinical.js"></script>
 </body>
 </html>

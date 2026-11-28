@@ -29,6 +29,13 @@ const OTP_EXPIRY_MS = (parseInt(process.env.OTP_EXPIRY_SECONDS, 10) || 300) * 10
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback_dev_jwt_secret_change_in_production';
 const JWT_EXPIRY = process.env.JWT_EXPIRY || '2h';
 
+function dashboardForRole(role) {
+  if (role === 'admin') return '/admin-dashboard.html';
+  if (role === 'doctor') return '/doctor-dashboard.html';
+  if (role === 'nurse') return '/nurse-dashboard.html';
+  return '/user-dashboard.html';
+}
+
 /**
  * POST /api/auth/register
  * Register a new user with unique username and email.
@@ -47,7 +54,7 @@ router.post('/register', async (req, res) => {
 
     const cleanUsername = username.trim();
     const cleanEmail = email.trim().toLowerCase();
-    const assignedRole = 'user';
+    const assignedRole = 'patient';
 
     // Username format check
     if (cleanUsername.length < 3 || cleanUsername.length > 30) {
@@ -81,7 +88,7 @@ router.post('/register', async (req, res) => {
     }
 
     // Check if user already exists
-    const existing = usersRepo.findByUsernameOrEmail(cleanUsername, cleanEmail);
+    const existing = await usersRepo.findByUsernameOrEmail(cleanUsername, cleanEmail);
     if (existing) {
       const isSameEmail = existing.email.toLowerCase() === cleanEmail;
       return res.status(409).json({
@@ -94,10 +101,10 @@ router.post('/register', async (req, res) => {
     const passwordHash = await hashPassword(password);
 
     // Persist new user
-    const newUserId = usersRepo.createUser(cleanUsername, cleanEmail, passwordHash, assignedRole);
+    const newUserId = await usersRepo.createUser(cleanUsername, cleanEmail, passwordHash, assignedRole);
 
     // Audit log registration
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.REGISTER,
       userId: newUserId,
       username: cleanUsername,
@@ -138,10 +145,10 @@ router.post('/login', async (req, res) => {
     const cleanIdentifier = identifier.trim();
 
     // Look up user by username or email
-    const user = usersRepo.findByLoginIdentifier(cleanIdentifier);
+    const user = await usersRepo.findByLoginIdentifier(cleanIdentifier);
 
     if (!user) {
-      logSecurityEvent({
+      await logSecurityEvent({
         eventType: EventTypes.LOGIN_PASSWORD_FAILED,
         username: cleanIdentifier,
         ip: req.ip || req.socket.remoteAddress,
@@ -157,7 +164,7 @@ router.post('/login', async (req, res) => {
 
     // Check if account is locked
     if (user.status === 'locked') {
-      logSecurityEvent({
+      await logSecurityEvent({
         eventType: EventTypes.LOGIN_PASSWORD_FAILED,
         userId: user.id,
         username: user.username,
@@ -174,7 +181,7 @@ router.post('/login', async (req, res) => {
     // Verify password using Salt + Pepper
     const isPasswordValid = await verifyPassword(password, user.password_hash);
     if (!isPasswordValid) {
-      logSecurityEvent({
+      await logSecurityEvent({
         eventType: EventTypes.LOGIN_PASSWORD_FAILED,
         userId: user.id,
         username: user.username,
@@ -189,7 +196,7 @@ router.post('/login', async (req, res) => {
     }
 
     // Password passed! Initiate 2FA verification step
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.LOGIN_PASSWORD_SUCCESS,
       userId: user.id,
       username: user.username,
@@ -204,10 +211,10 @@ router.post('/login', async (req, res) => {
     const tempToken = generateSecureToken(32);
 
     // Store hashed OTP in database with 5-minute expiration
-    twoFactorRepo.createPending2FA(user.id, tempToken, hashedOtp, OTP_EXPIRY_MS);
+    await twoFactorRepo.createPending2FA(user.id, tempToken, hashedOtp, OTP_EXPIRY_MS);
 
     // Log OTP generation
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.OTP_GENERATED,
       userId: user.id,
       username: user.username,
@@ -271,7 +278,7 @@ router.post('/verify-otp', async (req, res) => {
       });
     }
 
-    const pending = twoFactorRepo.findPendingByToken(tempToken);
+    const pending = await twoFactorRepo.findPendingByToken(tempToken);
     if (!pending) {
       return res.status(400).json({
         success: false,
@@ -281,8 +288,8 @@ router.post('/verify-otp', async (req, res) => {
 
     // Check expiration
     if (Date.now() > pending.expires_at) {
-      twoFactorRepo.deletePending(tempToken);
-      logSecurityEvent({
+      await twoFactorRepo.deletePending(tempToken);
+      await logSecurityEvent({
         eventType: EventTypes.OTP_EXPIRED,
         userId: pending.user_id,
         ip: req.ip || req.socket.remoteAddress,
@@ -297,8 +304,8 @@ router.post('/verify-otp', async (req, res) => {
 
     // Check remaining attempts
     if (pending.attempts_remaining <= 0) {
-      twoFactorRepo.deletePending(tempToken);
-      logSecurityEvent({
+      await twoFactorRepo.deletePending(tempToken);
+      await logSecurityEvent({
         eventType: EventTypes.OTP_MAX_ATTEMPTS_EXCEEDED,
         userId: pending.user_id,
         ip: req.ip || req.socket.remoteAddress,
@@ -314,10 +321,10 @@ router.post('/verify-otp', async (req, res) => {
     // Verify OTP using constant-time comparison
     const isOtpValid = verifyOtp(otp.trim(), pending.hashed_otp);
     if (!isOtpValid) {
-      const updated = twoFactorRepo.decrementAttempts(tempToken);
+      const updated = await twoFactorRepo.decrementAttempts(tempToken);
       const remaining = updated ? updated.attempts_remaining : 0;
 
-      logSecurityEvent({
+      await logSecurityEvent({
         eventType: EventTypes.OTP_FAILED,
         userId: pending.user_id,
         ip: req.ip || req.socket.remoteAddress,
@@ -326,7 +333,7 @@ router.post('/verify-otp', async (req, res) => {
       });
 
       if (remaining <= 0) {
-        twoFactorRepo.deletePending(tempToken);
+        await twoFactorRepo.deletePending(tempToken);
         return res.status(403).json({
           success: false,
           error: 'Invalid code. Maximum attempts exceeded. Please log in again.'
@@ -340,16 +347,16 @@ router.post('/verify-otp', async (req, res) => {
     }
 
     // OTP Verification Succeeded!
-    const user = usersRepo.findById(pending.user_id);
+    const user = await usersRepo.findById(pending.user_id);
     if (!user) {
       return res.status(500).json({ success: false, error: 'User record not found.' });
     }
 
     // Clean up temporary 2FA token
-    twoFactorRepo.deletePending(tempToken);
+    await twoFactorRepo.deletePending(tempToken);
 
     // Update user's last login timestamp
-    usersRepo.updateLastLogin(user.id);
+    await usersRepo.updateLastLogin(user.id);
 
     // Generate signed JSON Web Token (JWT) encoding user identity and authorization role
     const token = jwt.sign(
@@ -364,7 +371,7 @@ router.post('/verify-otp', async (req, res) => {
     );
 
     // Audit log successful authentication
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.OTP_SUCCESS,
       userId: user.id,
       username: user.username,
@@ -373,7 +380,7 @@ router.post('/verify-otp', async (req, res) => {
       details: `Full 2FA authentication completed for role '${user.role}'`
     });
 
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.SESSION_CREATED,
       userId: user.id,
       username: user.username,
@@ -392,7 +399,7 @@ router.post('/verify-otp', async (req, res) => {
     });
 
     // Determine target dashboard based on Role-Based Access Control
-    const redirectUrl = user.role === 'admin' ? '/admin-dashboard.html' : '/user-dashboard.html';
+    const redirectUrl = dashboardForRole(user.role);
 
     return res.status(200).json({
       success: true,
@@ -426,16 +433,19 @@ router.post('/resend-otp', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Session token required.' });
     }
 
-    const pending = twoFactorRepo.findPendingByToken(tempToken);
+    const pending = await twoFactorRepo.findPendingByToken(tempToken);
     if (!pending) {
       return res.status(400).json({ success: false, error: 'Session expired. Please log in again.' });
     }
 
-    const user = usersRepo.findById(pending.user_id);
+    const user = await usersRepo.findById(pending.user_id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'User record not found.' });
+    }
     const rawOtp = generateOtp();
     const hashedOtp = hashOtp(rawOtp);
 
-    twoFactorRepo.createPending2FA(user.id, tempToken, hashedOtp, OTP_EXPIRY_MS);
+    await twoFactorRepo.createPending2FA(user.id, tempToken, hashedOtp, OTP_EXPIRY_MS);
 
     // Asynchronously dispatch new OTP via Nodemailer SMTP
     sendOtpEmail({
@@ -449,7 +459,7 @@ router.post('/resend-otp', async (req, res) => {
 
     console.log(`\n[2FA RESEND] Recipient: ${user.username} <${user.email}> | New OTP: [ ${rawOtp} ]\n`);
 
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.OTP_GENERATED,
       userId: user.id,
       username: user.username,
@@ -474,7 +484,7 @@ router.post('/resend-otp', async (req, res) => {
  */
 router.post('/logout', sessionMiddleware, async (req, res) => {
   if (req.user) {
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.LOGOUT,
       userId: req.user.userId,
       username: req.user.username,
@@ -495,11 +505,14 @@ router.post('/logout', sessionMiddleware, async (req, res) => {
  * GET /api/auth/me
  * Retrieves current authenticated user session data.
  */
-router.get('/me', sessionMiddleware, (req, res) => {
+router.get('/me', sessionMiddleware, async (req, res) => {
   if (!req.user) {
     return res.status(401).json({ success: false, error: 'Not authenticated' });
   }
-  const user = usersRepo.findById(req.user.userId);
+  const user = await usersRepo.findById(req.user.userId);
+  if (!user) {
+    return res.status(401).json({ success: false, error: 'Not authenticated' });
+  }
   return res.status(200).json({
     success: true,
     user: {
@@ -537,7 +550,7 @@ router.get('/google/callback', (req, res, next) => {
     return res.redirect('/login.html?message=' + encodeURIComponent('Google OAuth is not configured in .env.'));
   }
 
-  passport.authenticate('google', { session: false }, (err, user, info) => {
+  passport.authenticate('google', { session: false }, async (err, user, info) => {
     if (err) {
       console.error('[GOOGLE_OAUTH_CALLBACK_ERROR]', err);
       return res.redirect('/login.html?message=' + encodeURIComponent('Google sign-in error: ' + err.message));
@@ -569,7 +582,7 @@ router.get('/google/callback', (req, res, next) => {
       maxAge: cookieMaxAge
     });
 
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.SESSION_CREATED,
       userId: user.id,
       username: user.username,
@@ -579,7 +592,7 @@ router.get('/google/callback', (req, res, next) => {
     });
 
     // Redirect to authorized dashboard based on RBAC role
-    const redirectUrl = user.role === 'admin' ? '/admin-dashboard.html' : '/user-dashboard.html';
+    const redirectUrl = dashboardForRole(user.role);
     return res.redirect(redirectUrl);
   })(req, res, next);
 });

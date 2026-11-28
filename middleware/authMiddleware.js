@@ -8,7 +8,7 @@ const { sessionsRepo } = require('../database/db'); // Adjust path to your db mo
 /**
  * Middleware to ensure the user is authenticated via an active session token.
  */
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
     // Check for session token in cookies, headers, or session store
     const token = req.cookies?.session_token || req.headers['authorization']?.split(' ')[1];
 
@@ -16,7 +16,7 @@ function requireAuth(req, res, next) {
         return res.status(401).redirect('/login?error=unauthorized');
     }
 
-    const session = sessionsRepo.findSession(token);
+    const session = await sessionsRepo.findSession(token);
     if (!session) {
         return res.status(401).clearCookie('session_token').redirect('/login?error=session_expired');
     }

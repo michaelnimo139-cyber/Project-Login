@@ -9,12 +9,14 @@ const assert = require('assert');
 async function testHttpFlow() {
   console.log('\n--- Starting HTTP End-to-End Flow Tests ---');
 
-  // Start the server programmatically
-  process.env.PORT = '3001';
+  // Disable the production entrypoint listener; this test owns its test server.
+  process.env.VERCEL = '1';
   const app = require('../server.js');
-
-  // Give server 500ms to bind
-  await new Promise(resolve => setTimeout(resolve, 500));
+  const server = app.listen(3001);
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
 
   const BASE_URL = 'http://localhost:3001';
 
@@ -48,6 +50,25 @@ async function testHttpFlow() {
       }
       req.end();
     });
+  }
+
+  async function loginAndGetCookie(identifier, password) {
+    const login = await request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: { identifier, password }
+    });
+    if (login.status !== 200 || !login.json?.requires2FA) {
+      throw new Error(`Login failed for ${identifier}: ${login.body}`);
+    }
+    const verify = await request('/api/auth/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: { tempToken: login.json.tempToken, otp: login.json.otpPreview }
+    });
+    if (verify.status !== 200) throw new Error(`2FA failed for ${identifier}: ${verify.body}`);
+    const cookies = verify.headers['set-cookie'];
+    return Array.isArray(cookies) ? cookies[0].split(';')[0] : cookies.split(';')[0];
   }
 
   // 1. Test Admin Login Flow
@@ -129,11 +150,11 @@ async function testHttpFlow() {
   const userCookie = Array.isArray(userCookieHeader) ? userCookieHeader[0].split(';')[0] : userCookieHeader?.split(';')[0];
   const userRawJwt = userCookie.replace('session_token=', '');
   const decodedUserToken = jwt.verify(userRawJwt, process.env.JWT_SECRET || 'a4d9f8c23e6b1074d5a9e3f21c8b6047e2a91d5f73b084c16e9f2a7d30b8514e');
-  if (decodedUserToken.role !== 'user') {
-    throw new Error(`Expected user role encoded in JWT, found: ${decodedUserToken.role}`);
+  if (decodedUserToken.role !== 'patient') {
+    throw new Error(`Expected patient role encoded in JWT, found: ${decodedUserToken.role}`);
   }
-  console.log(`       Normal user JWT Verified! Encoded Role: ${decodedUserToken.role}`);
-  console.log('       Normal user successfully logged in and directed to /user-dashboard.html');
+  console.log(`       Patient user JWT Verified! Encoded Role: ${decodedUserToken.role}`);
+  console.log('       Patient user successfully logged in and directed to /user-dashboard.html');
 
   // 6. Test RBAC: Normal User tries to access Admin API
   console.log('[E2E 6] Testing RBAC Barrier: Normal User requesting /api/admin/overview...');
@@ -172,10 +193,10 @@ async function testHttpFlow() {
   if (regRes.status !== 201) {
     throw new Error(`Registration failed: ${regRes.status} ${regRes.body}`);
   }
-  // Check user in database: role MUST be 'user', NOT 'admin'
+  // Check user in database: role MUST be 'patient', NOT 'admin'
   const { usersRepo } = require('../database/db');
-  const createdUser = usersRepo.findByLoginIdentifier(uniqueName);
-  if (createdUser.role !== 'user') {
+  const createdUser = await usersRepo.findByLoginIdentifier(uniqueName);
+  if (createdUser.role !== 'patient') {
     throw new Error(`VULNERABILITY DETECTED: User was allowed to register with role '${createdUser.role}'!`);
   }
   console.log(`       Privilege escalation prevented! Requested role was 'admin', assigned role is '${createdUser.role}'.`);
@@ -193,10 +214,150 @@ async function testHttpFlow() {
   assert.ok([302, 303, 307, 401].includes(googleCbRes.status), `Expected callback redirect/auth status, received ${googleCbRes.status}`);
   console.log('       Google OAuth callback handled gracefully with status:', googleCbRes.status);
 
+  console.log('\n[E2E 11] Testing role-protected clinical workflows...');
+  const nurseCookie = await loginAndGetCookie('nurse@hospital.com', 'NursePass@2026');
+  const doctorCookie = await loginAndGetCookie('smith@hospital.com', 'DoctorPass@2026');
+
+  const blockedRegistration = await request('/hospital/patients', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: doctorCookie },
+    body: { fullName: 'Unauthorized Attempt', age: 30, gender: 'Other', chiefComplaint: 'Test' }
+  });
+  assert.strictEqual(blockedRegistration.status, 403, 'Doctors must not use the nurse-only patient registration API');
+
+  const registeredPatient = await request('/hospital/patients', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: nurseCookie },
+    body: {
+      fullName: 'Clinical Workflow Test',
+      age: 42,
+      gender: 'Female',
+      phone: '555-0101',
+      emergencyContact: '555-0102',
+      insuranceId: 'INS-TEST',
+      chiefComplaint: 'Persistent chest discomfort'
+    }
+  });
+  assert.strictEqual(registeredPatient.status, 201, `Nurse patient registration failed: ${registeredPatient.body}`);
+  const patientId = registeredPatient.json.patientId;
+  assert.ok(registeredPatient.json.patientCode, 'Patient registration should return a patient code');
+
+  const triage = await request(`/hospital/patients/${patientId}/vitals`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: nurseCookie },
+    body: {
+      bloodPressure: '150/95',
+      heartRate: 108,
+      temperature: 37.2,
+      spo2: 96,
+      weight: 71,
+      triagePriority: 'emergency',
+      notes: 'Escalated for immediate medical review'
+    }
+  });
+  assert.strictEqual(triage.status, 201, `Triage submission failed: ${triage.body}`);
+
+  const doctorQueue = await request('/hospital/queue', { headers: { Cookie: doctorCookie } });
+  assert.strictEqual(doctorQueue.status, 200);
+  assert.strictEqual(doctorQueue.json.queue[0].id, patientId, 'Emergency patient should be first in the doctor queue');
+
+  const blockedConsultation = await request(`/hospital/patients/${patientId}/consultations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: nurseCookie },
+    body: { symptoms: 'test', diagnosis: 'test', treatmentPlan: 'test' }
+  });
+  assert.strictEqual(blockedConsultation.status, 403, 'Nurses must not use the doctor-only consultation API');
+
+  const consultation = await request(`/hospital/patients/${patientId}/consultations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: doctorCookie },
+    body: {
+      symptoms: 'Chest discomfort and shortness of breath',
+      diagnosis: 'Needs further evaluation',
+      treatmentPlan: 'Monitor and evaluate; arrange cardiac work-up',
+      labOrders: 'ECG, CBC'
+    }
+  });
+  assert.strictEqual(consultation.status, 201, `Consultation save failed: ${consultation.body}`);
+
+  const prescription = await request(`/hospital/patients/${patientId}/prescriptions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: doctorCookie },
+    body: { medicationName: 'Test medication', dosage: '10 mg', frequency: 'Once daily', duration: '3 days' }
+  });
+  assert.strictEqual(prescription.status, 201, `Prescription creation failed: ${prescription.body}`);
+
+  const pendingMeds = await request('/hospital/prescriptions/pending', { headers: { Cookie: nurseCookie } });
+  assert.strictEqual(pendingMeds.status, 200);
+  assert.ok(pendingMeds.json.prescriptions.some(item => item.id === prescription.json.prescriptionId));
+  const administered = await request(`/hospital/prescriptions/${prescription.json.prescriptionId}/administer`, {
+    method: 'PATCH',
+    headers: { Cookie: nurseCookie }
+  });
+  assert.strictEqual(administered.status, 200, `Prescription administration failed: ${administered.body}`);
+
+  const beds = await request('/hospital/beds', { headers: { Cookie: nurseCookie } });
+  assert.strictEqual(beds.status, 200);
+  const availableBeds = beds.json.beds.filter(bed => bed.status === 'available');
+  assert.ok(availableBeds.length >= 2, 'The hospital should seed multiple available beds');
+  const firstBed = availableBeds[0];
+  const secondBed = availableBeds[1];
+
+  const nurseBedAssignment = await request(`/hospital/beds/${firstBed.id}/assign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: nurseCookie },
+    body: { patientId }
+  });
+  assert.strictEqual(nurseBedAssignment.status, 200, `Nurse bed assignment failed: ${nurseBedAssignment.body}`);
+
+  const admission = await request(`/hospital/patients/${patientId}/admit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: doctorCookie },
+    body: { bedId: secondBed.id }
+  });
+  assert.strictEqual(admission.status, 200, `Doctor admission failed: ${admission.body}`);
+
+  const chart = await request(`/hospital/patients/${patientId}/record`, { headers: { Cookie: doctorCookie } });
+  assert.strictEqual(chart.status, 200, `Patient chart failed: ${chart.body}`);
+  assert.strictEqual(chart.json.record.patient.status, 'admitted');
+  assert.strictEqual(chart.json.record.vitals.length, 1);
+  assert.strictEqual(chart.json.record.consultations.length, 1);
+  assert.strictEqual(chart.json.record.prescriptions[0].status, 'administered');
+  assert.strictEqual(chart.json.record.bedHistory.length, 2, 'Bed transfer should retain both assignment records');
+  assert.strictEqual(Number(chart.json.record.currentBed.id), Number(secondBed.id));
+
+  const releasedOldBed = await request('/hospital/beds', { headers: { Cookie: nurseCookie } });
+  assert.strictEqual(releasedOldBed.json.beds.find(bed => bed.id === firstBed.id).status, 'available');
+
+  const nurseAudit = await request('/hospital/admin/audit', { headers: { Cookie: nurseCookie } });
+  assert.strictEqual(nurseAudit.status, 403, 'Clinical audit overview must be admin-only');
+  const adminAudit = await request('/hospital/admin/audit', { headers: { Cookie: sessionCookie } });
+  assert.strictEqual(adminAudit.status, 200, `Admin audit overview failed: ${adminAudit.body}`);
+  assert.ok(adminAudit.json.auditLogs.some(log => log.event_type === 'PATIENT_REGISTERED'));
+
+  const stats = await request('/hospital/stats', { headers: { Cookie: sessionCookie } });
+  assert.strictEqual(stats.status, 200);
+  assert.strictEqual(Number(stats.json.stats.admitted), 1);
+
+  const discharge = await request(`/hospital/patients/${patientId}/discharge`, {
+    method: 'POST',
+    headers: { Cookie: doctorCookie }
+  });
+  assert.strictEqual(discharge.status, 200, `Patient discharge failed: ${discharge.body}`);
+  const dischargedChart = await request(`/hospital/patients/${patientId}/record`, { headers: { Cookie: nurseCookie } });
+  assert.strictEqual(dischargedChart.json.record.patient.status, 'discharged');
+  assert.strictEqual(dischargedChart.json.record.currentBed, null, 'Discharge should release the occupied bed');
+  console.log('       Nurse triage, medication, bed transfer; doctor care, admission, discharge; admin audit all passed.');
+
   console.log('\n====================================================');
   console.log('  ALL END-TO-END HTTP TESTS PASSED PERFECTLY!');
   console.log('====================================================\n');
-  process.exit(0);
+  await new Promise((resolve, reject) => {
+    server.close(err => err ? reject(err) : resolve());
+  });
+  const { db } = require('../database/db');
+  const { deletedDb } = require('../database/deletedDb');
+  await Promise.all([db.close(), deletedDb.close()]);
 }
 
 testHttpFlow().catch(err => {

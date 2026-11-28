@@ -18,7 +18,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'fallback_dev_jwt_secret_change_in_
  * Extracts and verifies the JWT from HttpOnly cookie, Authorization header, or custom header.
  * Decodes user identity and role payload and feeds into req.user for RBAC checks.
  */
-function sessionMiddleware(req, res, next) {
+async function sessionMiddleware(req, res, next) {
   let token = req.cookies?.session_token || req.headers['x-session-token'];
   
   if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
@@ -30,28 +30,29 @@ function sessionMiddleware(req, res, next) {
     return next();
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-
-    // Verify user exists and account is not locked
-    const userRecord = usersRepo.findById(decoded.userId);
-    if (!userRecord || userRecord.status === 'locked') {
-      res.clearCookie('session_token');
-      req.user = null;
-      return next();
-    }
-
-    req.user = {
-      userId: decoded.userId,
-      username: decoded.username,
-      email: decoded.email,
-      role: decoded.role
-    };
+    decoded = jwt.verify(token, JWT_SECRET);
   } catch (err) {
     res.clearCookie('session_token');
     req.user = null;
+    return next();
   }
 
+  // Verify user exists and account is not locked
+  const userRecord = await usersRepo.findById(decoded.userId);
+  if (!userRecord || userRecord.status === 'locked') {
+    res.clearCookie('session_token');
+    req.user = null;
+    return next();
+  }
+
+  req.user = {
+    userId: decoded.userId,
+    username: userRecord.username,
+    email: userRecord.email,
+    role: userRecord.role
+  };
   next();
 }
 
@@ -84,7 +85,7 @@ function requireAuth(req, res, next) {
 function requireRole(allowedRoles) {
   const roles = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
 
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const isApi = req.xhr || req.headers.accept?.includes('json') || (req.originalUrl && req.originalUrl.startsWith('/api'));
 
     if (!req.user) {
@@ -98,7 +99,7 @@ function requireRole(allowedRoles) {
     }
 
     if (!roles.includes(req.user.role)) {
-      logSecurityEvent({
+      await logSecurityEvent({
         eventType: EventTypes.UNAUTHORIZED_ACCESS,
         userId: req.user.userId,
         username: req.user.username,

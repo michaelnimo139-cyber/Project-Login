@@ -1,35 +1,88 @@
 /**
- * Database Module (SQLite with node:sqlite)
- * Provides persistent storage for:
- *  - Registered users, hashed passwords, and medical roles (admin, doctor, nurse, patient)
- *  - Pending two-factor authentication tokens (hashed OTPs with expiration)
- *  - Active user sessions with role information
- *  - Security audit logs
- *  - Hospital entities: patients, appointments, and medical records
+ * Turso database module for users, authentication state, audit logs, and hospital records.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { DatabaseSync } = require('node:sqlite');
+const { createClient } = require('@libsql/client');
 const { hashPassword } = require('../utils/crypto');
 const logger = require('../utils/logger');
 
-const DB_DIR = path.join(__dirname);
-if (!fs.existsSync(DB_DIR)) {
-  fs.mkdirSync(DB_DIR, { recursive: true });
+if (!process.env.TURSO_DATABASE_URL || !process.env.TURSO_AUTH_TOKEN) {
+  throw new Error('TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be configured.');
 }
 
-const DB_PATH = path.join(DB_DIR, 'database.sqlite');
-const db = new DatabaseSync(DB_PATH);
+const db = createClient({
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN
+});
 
-// Enable foreign key constraints and WAL mode
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA journal_mode = WAL;');
+async function hasColumn(tableName, columnName) {
+  const columns = await db.execute({ sql: `PRAGMA table_info(${tableName})` });
+  return columns.rows.some(col => col.name === columnName);
+}
 
-// Initialize tables
-function initializeDatabase() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
+async function ensureColumn(tableName, columnName, columnDefinition) {
+  const tableExists = await db.execute({
+    sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    args: [tableName]
+  });
+  if (!tableExists.rows.length) return;
+
+  const exists = await hasColumn(tableName, columnName);
+  if (!exists) {
+    await db.execute({
+      sql: `ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDefinition}`
+    });
+  }
+}
+
+async function migrateLegacyPatientProfiles() {
+  const table = await db.execute({
+    sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'patients'"
+  });
+  if (!table.rows.length) return;
+
+  const columns = await db.execute({ sql: 'PRAGMA table_info(patients)' });
+  const columnNames = columns.rows.map(column => column.name);
+  const isLegacySchema = columnNames.includes('user_id') && !columnNames.includes('patient_code');
+  if (!isLegacySchema) return;
+
+  const existingProfiles = await db.execute({
+    sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'patient_profiles'"
+  });
+  if (existingProfiles.rows.length) {
+    logger.warn('Skipping legacy patients rename because patient_profiles already exists.');
+    return;
+  }
+  await db.execute({ sql: 'ALTER TABLE patients RENAME TO patient_profiles' });
+}
+
+async function seedInitialBeds() {
+  const existingBeds = await db.execute({ sql: 'SELECT COUNT(*) AS count FROM wards_beds' });
+  if (Number(existingBeds.rows[0].count) > 0) return;
+
+  const beds = [
+    ['General Ward', 'G-01'], ['General Ward', 'G-02'], ['General Ward', 'G-03'],
+    ['General Ward', 'G-04'], ['Emergency Ward', 'E-01'], ['Emergency Ward', 'E-02'],
+    ['Emergency Ward', 'E-03'], ['Maternity Ward', 'M-01'], ['Maternity Ward', 'M-02']
+  ];
+
+  await withTransaction(async transaction => {
+    for (const [wardName, bedNumber] of beds) {
+      await transaction.execute({
+        sql: `INSERT OR IGNORE INTO wards_beds (ward_name, bed_number, status, updated_at)
+              VALUES (?, ?, 'available', CURRENT_TIMESTAMP)`,
+        args: [wardName, bedNumber]
+      });
+    }
+  });
+}
+
+async function initializeDatabase() {
+  await db.execute({ sql: 'PRAGMA foreign_keys = ON' });
+  await migrateLegacyPatientProfiles();
+
+  const schemas = [
+    `CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT UNIQUE NOT NULL COLLATE NOCASE,
       email TEXT UNIQUE NOT NULL COLLATE NOCASE,
@@ -38,9 +91,8 @@ function initializeDatabase() {
       created_at TEXT DEFAULT (datetime('now')),
       last_login TEXT,
       status TEXT DEFAULT 'active' CHECK(status IN ('active', 'locked'))
-    );
-
-    CREATE TABLE IF NOT EXISTS patients (
+    )`,
+    `CREATE TABLE IF NOT EXISTS patient_profiles (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
       phone TEXT,
@@ -48,31 +100,113 @@ function initializeDatabase() {
       blood_group TEXT,
       allergies TEXT,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS appointments (
+    )`,
+    `CREATE TABLE IF NOT EXISTS patients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      patient_code TEXT NOT NULL UNIQUE,
+      full_name TEXT NOT NULL,
+      age INTEGER NOT NULL CHECK(age >= 0),
+      gender TEXT NOT NULL,
+      phone TEXT,
+      emergency_contact TEXT,
+      insurance_id TEXT,
+      chief_complaint TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting_triage'
+        CHECK(status IN ('waiting_triage', 'waiting_doctor', 'admitted', 'discharged')),
+      triage_priority TEXT NOT NULL DEFAULT 'routine'
+        CHECK(triage_priority IN ('routine', 'urgent', 'emergency')),
+      assigned_doctor_id INTEGER,
+      created_by INTEGER,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (assigned_doctor_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS appointments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       patient_id INTEGER NOT NULL,
       doctor_id INTEGER NOT NULL,
       appointment_date TEXT NOT NULL,
       status TEXT CHECK(status IN ('Scheduled', 'Completed', 'Cancelled')) DEFAULT 'Scheduled',
       notes TEXT,
-      FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
+      FOREIGN KEY (patient_id) REFERENCES patient_profiles(id) ON DELETE CASCADE,
       FOREIGN KEY (doctor_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS medical_records (
+    )`,
+    `CREATE TABLE IF NOT EXISTS medical_records (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       patient_id INTEGER NOT NULL,
       doctor_id INTEGER NOT NULL,
       diagnosis TEXT NOT NULL,
       prescription TEXT,
       created_at TEXT DEFAULT (datetime('now')),
-      FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
+      FOREIGN KEY (patient_id) REFERENCES patient_profiles(id) ON DELETE CASCADE,
       FOREIGN KEY (doctor_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS pending_2fa (
+    )`,
+    `CREATE TABLE IF NOT EXISTS vitals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      patient_id INTEGER NOT NULL,
+      blood_pressure TEXT,
+      heart_rate REAL,
+      temperature REAL,
+      spo2 REAL,
+      weight REAL,
+      notes TEXT,
+      recorded_by INTEGER,
+      recorded_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
+      FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS consultations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      patient_id INTEGER NOT NULL,
+      doctor_id INTEGER,
+      symptoms TEXT NOT NULL,
+      diagnosis TEXT NOT NULL,
+      treatment_plan TEXT NOT NULL,
+      lab_orders TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
+      FOREIGN KEY (doctor_id) REFERENCES users(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS prescriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      patient_id INTEGER NOT NULL,
+      doctor_id INTEGER,
+      medication_name TEXT NOT NULL,
+      dosage TEXT NOT NULL,
+      frequency TEXT NOT NULL,
+      duration TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'administered')),
+      administered_by INTEGER,
+      administered_at TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
+      FOREIGN KEY (doctor_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (administered_by) REFERENCES users(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS wards_beds (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ward_name TEXT NOT NULL,
+      bed_number TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available', 'occupied')),
+      patient_id INTEGER,
+      assigned_by INTEGER,
+      updated_at TEXT DEFAULT (datetime('now')),
+      UNIQUE (ward_name, bed_number),
+      FOREIGN KEY (patient_id) REFERENCES patients(id),
+      FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS bed_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bed_id INTEGER NOT NULL,
+      patient_id INTEGER NOT NULL,
+      assigned_by INTEGER,
+      assigned_at TEXT DEFAULT (datetime('now')),
+      released_at TEXT,
+      FOREIGN KEY (bed_id) REFERENCES wards_beds(id),
+      FOREIGN KEY (patient_id) REFERENCES patients(id),
+      FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS pending_2fa (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
       temp_token TEXT UNIQUE NOT NULL,
@@ -81,9 +215,8 @@ function initializeDatabase() {
       attempts_remaining INTEGER DEFAULT 3,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
+    )`,
+    `CREATE TABLE IF NOT EXISTS sessions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       session_token TEXT UNIQUE NOT NULL,
       user_id INTEGER NOT NULL,
@@ -93,9 +226,8 @@ function initializeDatabase() {
       user_agent TEXT,
       ip_address TEXT,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS audit_logs (
+    )`,
+    `CREATE TABLE IF NOT EXISTS audit_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER,
       username TEXT,
@@ -104,214 +236,252 @@ function initializeDatabase() {
       status TEXT NOT NULL,
       details TEXT,
       timestamp TEXT DEFAULT (datetime('now'))
-    );
-  `);
+    )`,
+    'CREATE INDEX IF NOT EXISTS idx_patients_queue ON patients(status, triage_priority, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_vitals_patient_recorded ON vitals(patient_id, recorded_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_consultations_patient_created ON consultations(patient_id, created_at DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_prescriptions_patient_status ON prescriptions(patient_id, status)'
+  ];
+
+  for (const sql of schemas) {
+    await db.execute({ sql });
+  }
+
+  const compatibilityColumns = [
+    ['users', 'role', "TEXT NOT NULL DEFAULT 'patient'"],
+    ['users', 'created_at', "TEXT DEFAULT (datetime('now'))"],
+    ['users', 'last_login', 'TEXT'],
+    ['users', 'status', "TEXT DEFAULT 'active'"],
+    ['patient_profiles', 'date_of_birth', 'TEXT'],
+    ['patient_profiles', 'blood_group', 'TEXT'],
+    ['patient_profiles', 'allergies', 'TEXT'],
+    ['appointments', 'status', "TEXT DEFAULT 'Scheduled'"],
+    ['appointments', 'notes', 'TEXT'],
+    ['medical_records', 'prescription', 'TEXT'],
+    ['medical_records', 'created_at', "TEXT DEFAULT (datetime('now'))"]
+  ];
+  for (const [tableName, columnName, columnDefinition] of compatibilityColumns) {
+    await ensureColumn(tableName, columnName, columnDefinition);
+  }
 
   logger.setDatabase(db);
+  await seedInitialBeds();
 }
 
-/**
- * Seeds default administrator, doctor, and standard patient accounts if they do not already exist.
- */
+async function withTransaction(callback) {
+  const transaction = await db.transaction('write');
+  try {
+    const result = await callback(transaction);
+    await transaction.commit();
+    return result;
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
+}
+
 async function seedDefaultUsers() {
-  // Check if admin user exists
-  const findAdmin = db.prepare('SELECT id FROM users WHERE username = ? OR email = ?');
-  const existingAdmin = findAdmin.get('michaelnimo139', 'michaelnimo139@gmail.com');
+  const findByLogin = async (username, email) => {
+    const result = await db.execute({
+      sql: 'SELECT id FROM users WHERE username = ? OR email = ?',
+      args: [username, email]
+    });
+    return result.rows[0];
+  };
 
-  if (!existingAdmin) {
-    console.log('[SEED] Seeding default administrator account...');
-    const adminPasswordHash = await hashPassword('nimo@139');
-    const insertAdmin = db.prepare(`
-      INSERT INTO users (username, email, password_hash, role)
-      VALUES (?, ?, ?, 'admin')
-    `);
-    insertAdmin.run('michaelnimo139', 'michaelnimo139@gmail.com', adminPasswordHash);
-    console.log('[SEED] Administrator account created: michaelnimo139@gmail.com (Role: admin)');
-  }
+  const defaults = [
+    { username: 'michaelnimo139', email: 'michaelnimo139@gmail.com', role: 'admin', password: 'nimo@139' },
+    { username: 'dr_smith', email: 'smith@hospital.com', role: 'doctor', password: 'DoctorPass@2026' },
+    { username: 'nurse_mary', email: 'nurse@hospital.com', role: 'nurse', password: 'NursePass@2026' },
+    { username: 'student_user', email: 'student@example.com', role: 'patient', password: 'UserPass@2026' }
+  ];
 
-  // Check if a sample doctor account exists
-  const existingDoctor = findAdmin.get('dr_smith', 'smith@hospital.com');
-  if (!existingDoctor) {
-    console.log('[SEED] Seeding default doctor account...');
-    const docPasswordHash = await hashPassword('DoctorPass@2026');
-    const insertDoc = db.prepare(`
-      INSERT INTO users (username, email, password_hash, role)
-      VALUES (?, ?, ?, 'doctor')
-    `);
-    insertDoc.run('dr_smith', 'smith@hospital.com', docPasswordHash);
-    console.log('[SEED] Doctor account created: smith@hospital.com (Role: doctor)');
-  }
+  for (const account of defaults) {
+    if (await findByLogin(account.username, account.email)) continue;
 
-  // Check if a normal patient user exists
-  const existingPatient = findAdmin.get('student_user', 'student@example.com');
-  if (!existingPatient) {
-    console.log('[SEED] Seeding default patient account...');
-    const userPasswordHash = await hashPassword('UserPass@2026');
-    const insertPatient = db.prepare(`
-      INSERT INTO users (username, email, password_hash, role)
-      VALUES (?, ?, ?, 'patient')
-    `);
-    const patientUserId = insertPatient.run('student_user', 'student@example.com', userPasswordHash).lastInsertRowid;
-    
-    // Also create a corresponding patient profile record
-    db.prepare(`
-      INSERT INTO patients (user_id, phone, date_of_birth, blood_group, allergies)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(patientUserId, '+233500000000', '2000-01-01', 'O+', 'None');
+    const passwordHash = await hashPassword(account.password);
+    await withTransaction(async transaction => {
+      const result = await transaction.execute({
+        sql: `INSERT OR IGNORE INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)`,
+        args: [account.username, account.email, passwordHash, account.role]
+      });
 
-    console.log('[SEED] Patient account created: student_user (Role: patient)');
+      if (account.role === 'patient' && result.rowsAffected > 0) {
+        await transaction.execute({
+          sql: `INSERT INTO patient_profiles (user_id, phone, date_of_birth, blood_group, allergies)
+                VALUES (?, ?, ?, ?, ?)`,
+          args: [result.lastInsertRowid, '+233500000000', '2000-01-01', 'O+', 'None']
+        });
+      }
+
+      console.log(`[SEED] ${account.role} account created: ${account.email}`);
+    });
   }
 }
 
-// User repository helper methods
 const usersRepo = {
-  findById: (id) => {
-    return db.prepare('SELECT id, username, email, role, created_at, last_login, status FROM users WHERE id = ?').get(id);
+  async findById(id) {
+    const result = await db.execute({
+      sql: 'SELECT id, username, email, role, created_at, last_login, status FROM users WHERE id = ?',
+      args: [id]
+    });
+    return result.rows[0];
   },
 
-  findByLoginIdentifier: (identifier) => {
+  async findByLoginIdentifier(identifier) {
     const clean = identifier.trim().toLowerCase();
-    const stmt = db.prepare(`
-      SELECT * FROM users 
-      WHERE LOWER(username) = ? 
-         OR LOWER(email) = ? 
-         OR LOWER(email) = ?
-         OR (LOWER(email) LIKE ? AND ? NOT LIKE '%@%')
-    `);
-    return stmt.get(clean, clean, clean + '.com', clean + '%', clean);
+    const result = await db.execute({
+      sql: `SELECT * FROM users
+            WHERE LOWER(username) = ?
+               OR LOWER(email) = ?
+               OR LOWER(email) = ?
+               OR (LOWER(email) LIKE ? AND ? NOT LIKE '%@%')`,
+      args: [clean, clean, `${clean}.com`, `${clean}%`, clean]
+    });
+    return result.rows[0];
   },
 
-  findByUsernameOrEmail: (username, email) => {
-    const stmt = db.prepare('SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?');
-    return stmt.get(username.trim().toLowerCase(), email.trim().toLowerCase());
+  async findByUsernameOrEmail(username, email) {
+    const result = await db.execute({
+      sql: 'SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?',
+      args: [username.trim().toLowerCase(), email.trim().toLowerCase()]
+    });
+    return result.rows[0];
   },
 
-  createUser: (username, email, passwordHash, role = 'patient') => {
-    const stmt = db.prepare(`
-      INSERT INTO users (username, email, password_hash, role)
-      VALUES (?, ?, ?, ?)
-    `);
-    const info = stmt.run(username.trim(), email.trim().toLowerCase(), passwordHash, role);
-    
-    // If the created user is a patient, automatically create their patient profile link
-    if (role === 'patient') {
-      db.prepare('INSERT INTO patients (user_id) VALUES (?)').run(info.lastInsertRowid);
-    }
+  async createUser(username, email, passwordHash, role = 'patient') {
+    return withTransaction(async transaction => {
+      const result = await transaction.execute({
+        sql: `INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)`,
+        args: [username.trim(), email.trim().toLowerCase(), passwordHash, role]
+      });
 
-    return info.lastInsertRowid;
+      if (role === 'patient') {
+        await transaction.execute({
+          sql: 'INSERT INTO patient_profiles (user_id) VALUES (?)',
+          args: [result.lastInsertRowid]
+        });
+      }
+
+      return Number(result.lastInsertRowid);
+    });
   },
 
-  updateLastLogin: (userId) => {
-    const stmt = db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?");
-    stmt.run(userId);
+  async updateLastLogin(userId) {
+    return db.execute({
+      sql: "UPDATE users SET last_login = datetime('now') WHERE id = ?",
+      args: [userId]
+    });
   },
 
-  getAllUsers: () => {
-    return db.prepare(`
-      SELECT id, username, email, role, created_at, last_login, status 
-      FROM users 
-      ORDER BY id ASC
-    `).all();
+  async getAllUsers() {
+    const result = await db.execute({
+      sql: `SELECT id, username, email, role, created_at, last_login, status
+            FROM users ORDER BY id ASC`
+    });
+    return result.rows;
   },
 
-  updateUserRole: (userId, newRole) => {
-    const stmt = db.prepare('UPDATE users SET role = ? WHERE id = ?');
-    return stmt.run(newRole, userId);
+  async updateUserRole(userId, newRole) {
+    return db.execute({ sql: 'UPDATE users SET role = ? WHERE id = ?', args: [newRole, userId] });
   },
 
-  updateUserStatus: (userId, status) => {
-    const stmt = db.prepare('UPDATE users SET status = ? WHERE id = ?');
-    return stmt.run(status, userId);
+  async updateUserStatus(userId, status) {
+    return db.execute({ sql: 'UPDATE users SET status = ? WHERE id = ?', args: [status, userId] });
   }
 };
 
-// 2FA repository helper methods
 const twoFactorRepo = {
-  createPending2FA: (userId, tempToken, hashedOtp, expiryMs) => {
-    db.prepare('DELETE FROM pending_2fa WHERE user_id = ?').run(userId);
-
-    const stmt = db.prepare(`
-      INSERT INTO pending_2fa (user_id, temp_token, hashed_otp, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-    stmt.run(userId, tempToken, hashedOtp, Date.now() + expiryMs, Date.now());
+  async createPending2FA(userId, tempToken, hashedOtp, expiryMs) {
+    return withTransaction(async transaction => {
+      await transaction.execute({ sql: 'DELETE FROM pending_2fa WHERE user_id = ?', args: [userId] });
+      return transaction.execute({
+        sql: `INSERT INTO pending_2fa (user_id, temp_token, hashed_otp, expires_at, created_at)
+              VALUES (?, ?, ?, ?, ?)`,
+        args: [userId, tempToken, hashedOtp, Date.now() + expiryMs, Date.now()]
+      });
+    });
   },
 
-  findPendingByToken: (tempToken) => {
-    return db.prepare('SELECT * FROM pending_2fa WHERE temp_token = ?').get(tempToken);
+  async findPendingByToken(tempToken) {
+    const result = await db.execute({ sql: 'SELECT * FROM pending_2fa WHERE temp_token = ?', args: [tempToken] });
+    return result.rows[0];
   },
 
-  decrementAttempts: (tempToken) => {
-    const stmt = db.prepare('UPDATE pending_2fa SET attempts_remaining = attempts_remaining - 1 WHERE temp_token = ?');
-    stmt.run(tempToken);
-    return db.prepare('SELECT attempts_remaining FROM pending_2fa WHERE temp_token = ?').get(tempToken);
+  async decrementAttempts(tempToken) {
+    await db.execute({
+      sql: 'UPDATE pending_2fa SET attempts_remaining = attempts_remaining - 1 WHERE temp_token = ?',
+      args: [tempToken]
+    });
+    const result = await db.execute({
+      sql: 'SELECT attempts_remaining FROM pending_2fa WHERE temp_token = ?',
+      args: [tempToken]
+    });
+    return result.rows[0];
   },
 
-  deletePending: (tempToken) => {
-    db.prepare('DELETE FROM pending_2fa WHERE temp_token = ?').run(tempToken);
+  async deletePending(tempToken) {
+    return db.execute({ sql: 'DELETE FROM pending_2fa WHERE temp_token = ?', args: [tempToken] });
   },
 
-  cleanupExpired: () => {
-    db.prepare('DELETE FROM pending_2fa WHERE expires_at < ?').run(Date.now());
+  async cleanupExpired() {
+    return db.execute({ sql: 'DELETE FROM pending_2fa WHERE expires_at < ?', args: [Date.now()] });
   }
 };
 
-// Sessions repository helper methods
 const sessionsRepo = {
-  createSession: (token, userId, role, maxAgeMs, userAgent = '', ip = '') => {
-    const stmt = db.prepare(`
-      INSERT INTO sessions (session_token, user_id, role, expires_at, created_at, user_agent, ip_address)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(token, userId, role, Date.now() + maxAgeMs, Date.now(), userAgent, ip);
+  async createSession(token, userId, role, maxAgeMs, userAgent = '', ip = '') {
+    return db.execute({
+      sql: `INSERT INTO sessions (session_token, user_id, role, expires_at, created_at, user_agent, ip_address)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [token, userId, role, Date.now() + maxAgeMs, Date.now(), userAgent, ip]
+    });
   },
 
-  findSession: (token) => {
-    const now = Date.now();
-    const stmt = db.prepare(`
-      SELECT s.*, u.username, u.email, u.status 
-      FROM sessions s
-      JOIN users u ON s.user_id = u.id
-      WHERE s.session_token = ? AND s.expires_at > ?
-    `);
-    return stmt.get(token, now);
+  async findSession(token) {
+    const result = await db.execute({
+      sql: `SELECT s.*, u.username, u.email, u.status
+            FROM sessions s JOIN users u ON s.user_id = u.id
+            WHERE s.session_token = ? AND s.expires_at > ?`,
+      args: [token, Date.now()]
+    });
+    return result.rows[0];
   },
 
-  deleteSession: (token) => {
-    db.prepare('DELETE FROM sessions WHERE session_token = ?').run(token);
+  async deleteSession(token) {
+    return db.execute({ sql: 'DELETE FROM sessions WHERE session_token = ?', args: [token] });
   },
 
-  deleteUserSessions: (userId) => {
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  async deleteUserSessions(userId) {
+    return db.execute({ sql: 'DELETE FROM sessions WHERE user_id = ?', args: [userId] });
   },
 
-  cleanupExpired: () => {
-    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  async cleanupExpired() {
+    return db.execute({ sql: 'DELETE FROM sessions WHERE expires_at < ?', args: [Date.now()] });
   }
 };
 
-// Audit logs repository
 const auditLogsRepo = {
-  getRecentLogs: (limit = 50) => {
-    return db.prepare(`
-      SELECT * FROM audit_logs 
-      ORDER BY id DESC 
-      LIMIT ?
-    `).all(limit);
+  async getRecentLogs(limit = 50) {
+    const result = await db.execute({
+      sql: 'SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?',
+      args: [limit]
+    });
+    return result.rows;
   },
 
-  getUserLogs: (userId, limit = 20) => {
-    return db.prepare(`
-      SELECT * FROM audit_logs 
-      WHERE user_id = ? 
-      ORDER BY id DESC 
-      LIMIT ?
-    `).all(userId, limit);
+  async getUserLogs(userId, limit = 20) {
+    const result = await db.execute({
+      sql: 'SELECT * FROM audit_logs WHERE user_id = ? ORDER BY id DESC LIMIT ?',
+      args: [userId, limit]
+    });
+    return result.rows;
   }
 };
 
 module.exports = {
   db,
+  withTransaction,
   initializeDatabase,
   seedDefaultUsers,
   usersRepo,

@@ -1,9 +1,15 @@
 # Ignore sensitive environment variables and dependencies
 node_modules/
 .env
+my google client secret codes for 2FA.json
+err.txt
+out.txt
 
 # Ignore live active database file to avoid write collisions
 database/database.sqlite
+database/database.sqlite-*
+database/deleted_users.sqlite
 
 # Allow and track backup snapshots for GitHub cloud backups
 !backups/*.sqlite
+backups/turso-backup-*.json

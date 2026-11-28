@@ -26,7 +26,7 @@ const EventTypes = {
   RATE_LIMIT_TRIGGERED: 'RATE_LIMIT_EXCEEDED'
 };
 
-function logSecurityEvent({ eventType, userId = null, username = null, ip = '127.0.0.1', status = 'INFO', details = '' }) {
+async function logSecurityEvent({ eventType, userId = null, username = null, ip = '127.0.0.1', status = 'INFO', details = '' }) {
   const timestamp = new Date().toISOString();
   
   // Format console log with clear visual indicators
@@ -36,13 +36,13 @@ function logSecurityEvent({ eventType, userId = null, username = null, ip = '127
   // Persist to database if initialized
   if (dbInstance) {
     try {
-      const insert = dbInstance.prepare(`
-        INSERT INTO audit_logs (user_id, username, event_type, ip_address, status, details, timestamp)
-        VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-      `);
-      insert.run(userId, username, eventType, ip, status, details);
+      await dbInstance.execute({
+        sql: `INSERT INTO audit_logs (user_id, username, event_type, ip_address, status, details, timestamp)
+              VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
+        args: [userId, username, eventType, ip, status, details]
+      });
     } catch (err) {
-      console.error('[LOGGER_ERROR] Failed to write audit log to database:', err.message);
+      console.error('[LOGGER_ERROR] Failed to write audit log to database:', err);
     }
   }
 }

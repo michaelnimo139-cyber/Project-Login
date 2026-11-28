@@ -35,13 +35,13 @@ function initializePassport() {
           return done(new Error('Google profile did not provide an email address'), null);
         }
 
-        // 1. Check if user already exists in SQLite database
-        let user = usersRepo.findByLoginIdentifier(email);
+        // 1. Check if user already exists in Turso
+        let user = await usersRepo.findByLoginIdentifier(email);
 
         if (user) {
           // If account is locked, reject login
           if (user.status === 'locked') {
-            logSecurityEvent({
+            await logSecurityEvent({
               eventType: 'OAUTH_LOGIN_FAILED',
               userId: user.id,
               username: user.username,
@@ -52,9 +52,9 @@ function initializePassport() {
           }
 
           // Update last login
-          usersRepo.updateLastLogin(user.id);
+          await usersRepo.updateLastLogin(user.id);
 
-          logSecurityEvent({
+          await logSecurityEvent({
             eventType: 'OAUTH_LOGIN_SUCCESS',
             userId: user.id,
             username: user.username,
@@ -64,12 +64,12 @@ function initializePassport() {
 
           return done(null, user);
         } else {
-          // 2. User does not exist: Provision new account with default "user" role
+          // 2. User does not exist: provision a patient account.
           const baseName = email.split('@')[0].replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 20);
           let uniqueUsername = baseName;
 
           // Ensure unique username
-          const existingUsername = usersRepo.findByLoginIdentifier(uniqueUsername);
+          const existingUsername = await usersRepo.findByLoginIdentifier(uniqueUsername);
           if (existingUsername) {
             uniqueUsername = `${baseName}_${Math.floor(1000 + Math.random() * 9000)}`;
           }
@@ -78,16 +78,16 @@ function initializePassport() {
           const randomSecret = generateSecureToken(32);
           const passwordHash = await hashPassword(randomSecret);
 
-          const newUserId = usersRepo.createUser(uniqueUsername, email, passwordHash, 'user');
-          const newUser = usersRepo.findById(newUserId);
-          usersRepo.updateLastLogin(newUserId);
+          const newUserId = await usersRepo.createUser(uniqueUsername, email, passwordHash, 'patient');
+          const newUser = await usersRepo.findById(newUserId);
+          await usersRepo.updateLastLogin(newUserId);
 
-          logSecurityEvent({
+          await logSecurityEvent({
             eventType: EventTypes.REGISTER,
             userId: newUserId,
             username: uniqueUsername,
             status: 'SUCCESS',
-            details: `New user account provisioned via Google OAuth with default role 'user' (${email})`
+            details: `New user account provisioned via Google OAuth with default role 'patient' (${email})`
           });
 
           return done(null, newUser);

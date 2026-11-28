@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Dashboard | Role-Based Authorization</title>
   <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/clinical.css">
 </head>
 <body>
   <div class="bg-glow"></div>
@@ -52,7 +53,7 @@
       <div class="stat-card">
         <div class="stat-label">Total Users</div>
         <div class="stat-value" id="statTotalUsers">-</div>
-        <div class="stat-desc">Registered identities in SQLite database</div>
+        <div class="stat-desc">Registered identities in Turso database</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Active Sessions</div>
@@ -71,11 +72,76 @@
       </div>
     </div>
 
+    <!-- Security Admin Controls Bar (Includes Cryptographic Report & Backup Buttons) -->
+    <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(244, 63, 94, 0.2); padding: 1.25rem; border-radius: 8px; margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h3 style="font-size: 1rem; color: #f1f5f9; margin-bottom: 0.25rem;">🔐 Cryptographic Stack & Backup Controls</h3>
+        <p style="font-size: 0.85rem; color: #94a3b8; margin: 0;">Secured via bcrypt (work factor 12) + HMAC-SHA256 peppering. Patient care records are managed in the clinical workspace below.</p>
+      </div>
+      <div style="display: flex; gap: 10px;">
+        <button onclick="fetchCryptoReport()" style="background: linear-gradient(135deg, #6366f1, #4f46e5); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem;">📊 Cryptographic Report</button>
+        <button id="backupBtn" class="btn btn-secondary btn-sm" style="background-color: #10b981; color: white; border: none; padding: 0.5rem 1rem; font-weight: 600; cursor: pointer;">
+          📥 Trigger Backup Snapshot
+        </button>
+        <button onclick="fetchDeletedUsers()" style="background-color: #856404; color: white; padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; margin-left: 10px;">🗑️ View Deleted Users</button>
+      </div>
+    </div>
+
+    <section class="sec-card clinical-section">
+      <div class="clinical-section-heading">
+        <div>
+          <h2 class="sec-title">Hospital Operations</h2>
+          <p class="clinical-muted">Live clinical census and bed availability. Patient records are read-only for administrators.</p>
+        </div>
+        <button id="refreshClinicalBtn" class="btn btn-secondary btn-sm">Refresh clinical data</button>
+      </div>
+      <div id="clinicalAdminAlert" class="alert" hidden></div>
+      <div class="clinical-stats">
+        <article class="clinical-stat"><span>Waiting for triage</span><strong id="adminWaitingTriage">—</strong></article>
+        <article class="clinical-stat"><span>Waiting for doctor</span><strong id="adminWaitingDoctor">—</strong></article>
+        <article class="clinical-stat clinical-stat-emergency"><span>Emergency priority</span><strong id="adminEmergencyCount">—</strong></article>
+        <article class="clinical-stat"><span>Admitted patients</span><strong id="adminAdmittedCount">—</strong></article>
+        <article class="clinical-stat"><span>Available beds</span><strong id="adminAvailableBeds">—</strong></article>
+        <article class="clinical-stat"><span>Pending medications</span><strong id="adminPendingPrescriptions">—</strong></article>
+      </div>
+      <h3 class="clinical-subheading">Active Patient Census</h3>
+      <div class="table-responsive">
+        <table>
+          <thead><tr><th>Patient</th><th>Complaint</th><th>Priority</th><th>Status</th><th>Assigned doctor</th><th>Chart</th></tr></thead>
+          <tbody id="adminPatientsBody"><tr><td colspan="6">Loading clinical census…</td></tr></tbody>
+        </table>
+      </div>
+      <h3 class="clinical-subheading">Clinical Audit Overview</h3>
+      <div class="table-responsive">
+        <table>
+          <thead><tr><th>Time</th><th>Staff</th><th>Event</th><th>Details</th></tr></thead>
+          <tbody id="clinicalAuditBody"><tr><td colspan="4">Loading clinical audit…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Section 1: User Identity & Role Management -->
     <div style="margin-bottom: 2.5rem;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
         <h2 style="font-size: 1.25rem; font-weight: 700; color: #ffffff;">User Identity & Role Authorization Management</h2>
-        <span style="font-size: 0.8rem; color: #94a3b8;">Server-enforced role assignments</span>
+        <button id="addUserBtn" class="btn btn-primary btn-sm">+ Add New User</button>
+      </div>
+      <!-- Add User Modal Placeholder -->
+      <div id="addUserModal" style="display: none; background: #1e293b; padding: 1rem; border-radius: 8px; margin-bottom: 1rem; border: 1px solid #334155;">
+        <h3 style="color: #f1f5f9; margin-bottom: 1rem;">Create New Administrative User</h3>
+        <form id="addUserForm" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <input type="text" id="newUsername" placeholder="Username" class="input-control" required>
+            <input type="email" id="newEmail" placeholder="Email" class="input-control" required>
+            <input type="password" id="newPassword" placeholder="Password" class="input-control" required>
+            <select id="newRole" class="input-control">
+                <option value="patient">Patient</option>
+                <option value="doctor">Doctor</option>
+                <option value="nurse">Nurse</option>
+                <option value="admin">Admin</option>
+            </select>
+            <button type="submit" class="btn btn-primary">Provision Account</button>
+            <button type="button" id="closeModalBtn" class="btn btn-secondary">Cancel</button>
+        </form>
       </div>
       <div class="table-responsive">
         <table>
@@ -128,6 +194,56 @@
     </div>
   </main>
 
+  <div id="patientChartModal" class="clinical-modal" hidden>
+    <section class="clinical-modal-card" role="dialog" aria-modal="true" aria-labelledby="patientChartTitle">
+      <div class="clinical-modal-heading">
+        <h2 id="patientChartTitle">Patient Chart</h2>
+        <button id="closePatientChart" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div id="patientChartContent" class="clinical-chart-content"></div>
+    </section>
+  </div>
+
+  <!-- Cryptographic Report Fetch Logic Script -->
+  <script>
+  async function fetchCryptoReport() {
+      try {
+          const res = await fetch('/admin/crypto-report', { credentials: 'include' });
+          const data = await res.json();
+          if (data.success) {
+              let output = "CRYPTOGRAPHIC REPORT (Hashes, Salts & Pepper)\n\n";
+              data.cryptoReport.forEach(u => {
+                  output += `User: ${u.username} (${u.role})\nWork Factor: ${u.workFactor} | Pepper: ${u.pepperStatus}\nHash/Salt: ${u.storedHash}\n--------------------------------------------------\n`;
+              });
+              alert(output);
+          } else {
+              alert("Unauthorized or failed to load report.");
+          }
+      } catch (err) {
+          alert("Error fetching cryptographic report.");
+      }
+  }
+  // Place this inside your <script> tag at the bottom of the file
+async function fetchDeletedUsers() {
+    try {
+        const response = await fetch('/admin/deleted-users', { credentials: 'include' });
+        const data = await response.json();
+        if (data.success) {
+            const reportText = data.deletedUsers.map(u =>
+                `Username: ${u.username}\nRole: ${u.role}\nDeleted At: ${u.deleted_at}\n-----------------------------------`
+            ).join('\n');
+            alert("ARCHIVED DELETED USERS:\n\n" + (reportText || "No deleted users found."));
+        } else {
+            alert("Failed to load deleted users.");
+        }
+    } catch (err) {
+        console.error(err);
+        alert("Error fetching deleted users report.");
+    }
+}
+  </script>
+
   <script src="/js/admin.js"></script>
+  <script src="/js/clinical-admin.js"></script>
 </body>
 </html>

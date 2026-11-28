@@ -1,24 +1,16 @@
-const Database = require('better-sqlite3');
-const path = require('path');
+require('dotenv').config();
+const { deletedDb, initializeDeletedDatabase } = require('./deletedDb');
 
-// Define path for the secondary deleted users database
-const deletedDbPath = path.join(__dirname, 'deleted_users.sqlite');
-const deletedDb = new Database(deletedDbPath);
+async function initialize() {
+  try {
+    await initializeDeletedDatabase();
+    console.log('Turso deleted-users archive initialized successfully.');
+  } finally {
+    await deletedDb.close();
+  }
+}
 
-// Create the deleted users archive table
-deletedDb.exec(`
-  CREATE TABLE IF NOT EXISTS deleted_users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    original_user_id INTEGER,
-    username TEXT,
-    email TEXT,
-    role TEXT,
-    password_hash TEXT,
-    deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    deleted_by TEXT
-  )
-`);
-
-console.log("Secondary deleted_users.sqlite database initialized successfully.");
-
-module.exports = deletedDb;
+initialize().catch(err => {
+  console.error('Failed to initialize deleted-users archive:', err);
+  process.exitCode = 1;
+});

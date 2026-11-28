@@ -37,16 +37,18 @@
 
         <hr>
 
-        <!-- 2. Admin Security Reports Dashboard (Users & Hashes) -->
-        <h2>Active User Accounts & Security Hashes</h2>
+        <!-- 2. Admin Security Reports Dashboard (Users & Cryptographic Salt/Pepper Audit) -->
+        <h2>Active User Identities & Cryptographic Salt/Pepper Audit</h2>
         <table>
             <thead>
                 <tr>
                     <th>ID</th>
                     <th>Username</th>
-                    <th>Email</th>
                     <th>Role</th>
-                    <th>Password Hash (Bcrypt + Pepper)</th>
+                    <th>Salt Details (Bcrypt)</th>
+                    <th>Server Pepper Status</th>
+                    <th>Stored Bcrypt Hash Digest</th>
+                    <th>Cryptographic Pipeline</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -76,7 +78,7 @@
         // Fetch report data on load
         async function loadReportsData() {
             try {
-                const res = await fetch('/api/admin/reports-data'); // Or adjust endpoint if you serve JSON
+                const res = await fetch('/hospital/api/admin/reports-data'); // Or adjust endpoint if you serve JSON
                 const data = await res.json();
                 
                 if(data.user) {
@@ -90,12 +92,14 @@
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td>${u.id}</td>
-                        <td>${u.username}</td>
-                        <td>${u.email}</td>
-                        <td><strong>${u.role}</strong></td>
-                        <td><code style="word-break: break-all; font-size: 11px;">${u.password_hash}</code></td>
+                        <td><strong>${u.username}</strong><br><span style="font-size: 11px; color: #666;">${u.email}</span></td>
+                        <td><strong>${u.role.toUpperCase()}</strong></td>
+                        <td><span style="font-family: monospace; font-size: 11px; color: #d97706; background: #fffbe3; padding: 2px 4px; border-radius: 3px;">${u.salt || 'Bcrypt 128-bit Salt'}</span><br><span style="font-size: 10px; color: #777;">${u.rounds || 'Cost 12'}</span></td>
+                        <td><span style="font-family: monospace; font-size: 11px; color: #059669; background: #ecfdf5; padding: 2px 4px; border-radius: 3px;">${u.pepper_applied || 'Active (HMAC-SHA256)'}</span></td>
+                        <td><code style="word-break: break-all; font-size: 11px; color: #1e293b;">${u.password_hash}</code></td>
+                        <td><span style="font-size: 11px; color: #2563eb;">${u.architecture || 'HMAC-SHA256 -> bcrypt'}</span></td>
                         <td>
-                            ${u.role !== 'admin' ? `<button class="btn-delete" onclick="deleteUser(${u.id})">Delete & Archive</button>` : '<span style="color: gray; font-size: 12px;">Protected</span>'}
+                            ${u.role !== 'admin' ? `<button class="btn-delete" onclick="deleteUser(${u.id})">Delete & Archive</button>` : '<span style="color: gray; font-size: 12px;">Protected Admin</span>'}
                         </td>
                     `;
                     userTbody.appendChild(tr);
@@ -125,7 +129,7 @@
             msgEl.style.color = 'blue';
             msgEl.textContent = 'Generating backup snapshot...';
             try {
-                const res = await fetch('/admin/backup', { method: 'POST' });
+                const res = await fetch('/hospital/admin/backup', { method: 'POST' });
                 const data = await res.json();
                 if (data.success) {
                     msgEl.style.color = 'green';
@@ -144,7 +148,7 @@
         async function deleteUser(userId) {
             if (!confirm('Are you sure you want to delete this user? They will be migrated to the secondary deleted_users database.')) return;
             try {
-                const res = await fetch(`/admin/users/delete/${userId}`, { method: 'POST' });
+                const res = await fetch(`/hospital/admin/users/delete/${userId}`, { method: 'POST' });
                 const data = await res.json();
                 if (data.success) {
                     alert(data.message);

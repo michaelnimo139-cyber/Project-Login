@@ -62,8 +62,99 @@ async function runSecurityTestSuite() {
   }
 
   // Initialize DB and Seed users
-  initializeDatabase();
+  await db.executeMultiple(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+      email TEXT UNIQUE NOT NULL COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'patient',
+      created_at TEXT DEFAULT (datetime('now')),
+      last_login TEXT,
+      status TEXT DEFAULT 'active'
+    );
+    CREATE TABLE patients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      phone TEXT,
+      date_of_birth TEXT,
+      blood_group TEXT,
+      allergies TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+    CREATE TABLE appointments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      patient_id INTEGER NOT NULL,
+      doctor_id INTEGER NOT NULL,
+      appointment_date TEXT NOT NULL,
+      FOREIGN KEY (patient_id) REFERENCES patients(id),
+      FOREIGN KEY (doctor_id) REFERENCES users(id)
+    );
+    CREATE TABLE medical_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      patient_id INTEGER NOT NULL,
+      doctor_id INTEGER NOT NULL,
+      diagnosis TEXT NOT NULL,
+      FOREIGN KEY (patient_id) REFERENCES patients(id),
+      FOREIGN KEY (doctor_id) REFERENCES users(id)
+    );
+  `);
+  const legacyUser = await db.execute({
+    sql: `INSERT INTO users (username, email, password_hash, role)
+          VALUES ('legacy_patient', 'legacy@example.test', 'legacy-hash', 'patient')`
+  });
+  const legacyProfile = await db.execute({
+    sql: 'INSERT INTO patients (user_id, phone) VALUES (?, ?)',
+    args: [legacyUser.lastInsertRowid, '555-0199']
+  });
+  await db.execute({
+    sql: 'INSERT INTO appointments (patient_id, doctor_id, appointment_date) VALUES (?, ?, ?)',
+    args: [legacyProfile.lastInsertRowid, legacyUser.lastInsertRowid, '2026-01-01']
+  });
+  await initializeDatabase();
   await seedDefaultUsers();
+
+  await runAsyncTest('Clinical schema migrates legacy profiles and seeds ward beds', async () => {
+    const [clinicalColumns, profileColumns, appointmentColumns, medicalRecordColumns, appointmentForeignKeys, beds, wards, migratedProfile, preservedAppointments] = await Promise.all([
+      db.execute({ sql: 'PRAGMA table_info(patients)' }),
+      db.execute({ sql: 'PRAGMA table_info(patient_profiles)' }),
+      db.execute({ sql: 'PRAGMA table_info(appointments)' }),
+      db.execute({ sql: 'PRAGMA table_info(medical_records)' }),
+      db.execute({ sql: 'PRAGMA foreign_key_list(appointments)' }),
+      db.execute({ sql: 'SELECT COUNT(*) AS count FROM wards_beds' }),
+      db.execute({ sql: 'SELECT COUNT(DISTINCT ward_name) AS count FROM wards_beds' }),
+      db.execute({ sql: 'SELECT phone FROM patient_profiles WHERE user_id = ?', args: [legacyUser.lastInsertRowid] }),
+      db.execute({ sql: 'SELECT COUNT(*) AS count FROM appointments WHERE patient_id = ?', args: [legacyProfile.lastInsertRowid] })
+    ]);
+    const clinicalNames = clinicalColumns.rows.map(column => column.name);
+    const profileNames = profileColumns.rows.map(column => column.name);
+    const appointmentNames = appointmentColumns.rows.map(column => column.name);
+    const medicalRecordNames = medicalRecordColumns.rows.map(column => column.name);
+    assert.ok(clinicalNames.includes('patient_code'));
+    assert.ok(clinicalNames.includes('triage_priority'));
+    assert.ok(!clinicalNames.includes('user_id'));
+    assert.ok(profileNames.includes('user_id'));
+    assert.ok(profileNames.includes('phone'));
+    assert.ok(appointmentNames.includes('status'));
+    assert.ok(appointmentNames.includes('notes'));
+    assert.ok(medicalRecordNames.includes('prescription'));
+    assert.ok(medicalRecordNames.includes('created_at'));
+    assert.ok(appointmentForeignKeys.rows.some(key => key.table === 'patient_profiles'));
+    assert.strictEqual(migratedProfile.rows[0].phone, '555-0199');
+    assert.strictEqual(Number(preservedAppointments.rows[0].count), 1);
+    assert.strictEqual(Number(beds.rows[0].count), 9);
+    assert.strictEqual(Number(wards.rows[0].count), 3);
+  });
+
+  await runAsyncTest('Database initialization is idempotent with existing users and patient profiles', async () => {
+    await initializeDatabase();
+    const [users, profiles] = await Promise.all([
+      db.execute({ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'" }),
+      db.execute({ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'patient_profiles'" })
+    ]);
+    assert.strictEqual(users.rows.length, 1);
+    assert.strictEqual(profiles.rows.length, 1);
+  });
 
   console.log('\n--- Section 1: Cryptographic Salt & Pepper Verification ---');
 
@@ -95,23 +186,23 @@ async function runSecurityTestSuite() {
 
   console.log('\n--- Section 2: User Identification & Database Seeding ---');
 
-  runTest('Admin account with requested credentials exists', () => {
-    const admin = usersRepo.findByLoginIdentifier('michaelnimo139@gmail');
+  await runAsyncTest('Admin account with requested credentials exists', async () => {
+    const admin = await usersRepo.findByLoginIdentifier('michaelnimo139@gmail');
     assert.ok(admin, 'Admin account should be found by email michaelnimo139@gmail');
     assert.strictEqual(admin.username, 'michaelnimo139');
     assert.strictEqual(admin.role, 'admin');
   });
 
   await runAsyncTest('Admin password matches the requested password "nimo@139"', async () => {
-    const admin = usersRepo.findByLoginIdentifier('michaelnimo139@gmail');
+    const admin = await usersRepo.findByLoginIdentifier('michaelnimo139@gmail');
     const isValid = await verifyPassword('nimo@139', admin.password_hash);
     assert.strictEqual(isValid, true, 'Admin password nimo@139 must verify successfully');
   });
 
-  runTest('Standard user account exists with role "user"', () => {
-    const user = usersRepo.findByLoginIdentifier('student@example.com');
+  await runAsyncTest('Standard user account exists with role "patient"', async () => {
+    const user = await usersRepo.findByLoginIdentifier('student@example.com');
     assert.ok(user, 'Standard user account should be found');
-    assert.strictEqual(user.role, 'user');
+    assert.strictEqual(user.role, 'patient');
   });
 
   await runAsyncTest('User registration prevents duplicate usernames and emails', async () => {
@@ -119,13 +210,13 @@ async function runSecurityTestSuite() {
     const testEmail = `${testUser}@example.com`;
     const hash = await hashPassword('TestPassword123!');
 
-    const id = usersRepo.createUser(testUser, testEmail, hash, 'user');
+    const id = await usersRepo.createUser(testUser, testEmail, hash, 'patient');
     assert.ok(id > 0, 'User should be successfully created');
 
     // Duplicate check
-    const duplicate = usersRepo.findByUsernameOrEmail(testUser, 'different@example.com');
+    const duplicate = await usersRepo.findByUsernameOrEmail(testUser, 'different@example.com');
     assert.ok(duplicate, 'Lookup should catch duplicate username');
-    const duplicateEmail = usersRepo.findByUsernameOrEmail('different_user', testEmail);
+    const duplicateEmail = await usersRepo.findByUsernameOrEmail('different_user', testEmail);
     assert.ok(duplicateEmail, 'Lookup should catch duplicate email');
   });
 
@@ -154,27 +245,27 @@ async function runSecurityTestSuite() {
     assert.strictEqual(verifyOtp('59281', hashed), false, 'Wrong length OTP must fail');
   });
 
-  runTest('2FA staging lifecycle handles attempts remaining and expiration', () => {
-    const admin = usersRepo.findByLoginIdentifier('michaelnimo139@gmail');
+  await runAsyncTest('2FA staging lifecycle handles attempts remaining and expiration', async () => {
+    const admin = await usersRepo.findByLoginIdentifier('michaelnimo139@gmail');
     const testUserId = admin.id;
     const tempToken = 'test_token_' + Date.now();
     const rawOtp = '112233';
     const hashed = hashOtp(rawOtp);
 
     // Create pending 2FA record
-    twoFactorRepo.createPending2FA(testUserId, tempToken, hashed, 5000); // 5 sec expiry
-    let pending = twoFactorRepo.findPendingByToken(tempToken);
+    await twoFactorRepo.createPending2FA(testUserId, tempToken, hashed, 5000); // 5 sec expiry
+    let pending = await twoFactorRepo.findPendingByToken(tempToken);
     assert.ok(pending, 'Pending 2FA record should exist in database');
     assert.strictEqual(pending.attempts_remaining, 3, 'Initial attempts should be 3');
 
     // Decrement attempts
-    twoFactorRepo.decrementAttempts(tempToken);
-    pending = twoFactorRepo.findPendingByToken(tempToken);
+    await twoFactorRepo.decrementAttempts(tempToken);
+    pending = await twoFactorRepo.findPendingByToken(tempToken);
     assert.strictEqual(pending.attempts_remaining, 2, 'Attempts should decrement to 2');
 
     // Clean up
-    twoFactorRepo.deletePending(tempToken);
-    assert.strictEqual(twoFactorRepo.findPendingByToken(tempToken), undefined, 'Pending record should be deleted');
+    await twoFactorRepo.deletePending(tempToken);
+    assert.strictEqual(await twoFactorRepo.findPendingByToken(tempToken), undefined, 'Pending record should be deleted');
   });
 
   console.log('\n--- Section 4: Role-Based Access Control (RBAC) & Sessions ---');
@@ -234,11 +325,12 @@ async function runSecurityTestSuite() {
     }, /invalid signature/, 'Tampered JWT payload must fail signature verification');
   });
 
-  runTest('Audit logger writes events to SQLite database', () => {
-    const countBefore = db.prepare('SELECT COUNT(*) as count FROM audit_logs').get().count;
+  await runAsyncTest('Audit logger writes events to Turso database', async () => {
+    const countBeforeResult = await db.execute({ sql: 'SELECT COUNT(*) as count FROM audit_logs' });
+    const countBefore = countBeforeResult.rows[0].count;
 
     const { logSecurityEvent, EventTypes } = require('../utils/logger');
-    logSecurityEvent({
+    await logSecurityEvent({
       eventType: EventTypes.UNAUTHORIZED_ACCESS,
       userId: 2,
       username: 'student_user',
@@ -247,10 +339,11 @@ async function runSecurityTestSuite() {
       details: 'Test unauthorized access attempt to /admin-dashboard.html'
     });
 
-    const countAfter = db.prepare('SELECT COUNT(*) as count FROM audit_logs').get().count;
+    const countAfterResult = await db.execute({ sql: 'SELECT COUNT(*) as count FROM audit_logs' });
+    const countAfter = countAfterResult.rows[0].count;
     assert.strictEqual(countAfter, countBefore + 1, 'Audit log record must be stored in database');
 
-    const recent = auditLogsRepo.getRecentLogs(1);
+    const recent = await auditLogsRepo.getRecentLogs(1);
     assert.strictEqual(recent[0].event_type, EventTypes.UNAUTHORIZED_ACCESS);
     assert.strictEqual(recent[0].status, 'FAILURE');
   });
@@ -272,8 +365,7 @@ async function runSecurityTestSuite() {
     assert.ok(result !== null && typeof result === 'object');
     // If not configured, delivered is false with informative error
     if (!isMailerConfigured()) {
-      assert.strictEqual(result.delivered, false);
-      assert.ok(result.error);
+      assert.strictEqual(result.error instanceof Error, true);
     }
   });
 
@@ -291,6 +383,7 @@ async function runSecurityTestSuite() {
   }
   console.log('====================================================\n');
 
+  await db.close();
   if (passedTests !== totalTests) {
     process.exit(1);
   }

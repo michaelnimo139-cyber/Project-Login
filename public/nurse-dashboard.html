@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nursing Station | Project Login</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/clinical.css">
+</head>
+<body data-clinical-role="nurse">
+  <div class="bg-glow"></div>
+  <header class="navbar">
+    <a href="/nurse-dashboard.html" class="nav-brand">CareDesk <span class="text-muted">| Nursing Station</span></a>
+    <div class="nav-user">
+      <span class="user-badge badge-user">NURSE</span>
+      <span id="clinicalUserName">Loading…</span>
+      <button id="clinicalLogout" class="btn btn-secondary btn-sm" type="button">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="clinical-section-heading">
+      <div>
+        <h1>Nursing Station</h1>
+        <p class="clinical-muted">Register patients, complete triage, manage ward beds, and record medication administration.</p>
+      </div>
+      <button id="clinicalRefresh" class="btn btn-secondary btn-sm" type="button">Refresh station</button>
+    </div>
+    <div id="clinicalAlert" class="alert clinical-alert" hidden></div>
+    <div class="clinical-stats">
+      <article class="clinical-stat"><span>Waiting for triage</span><strong id="statWaitingTriage">0</strong></article>
+      <article class="clinical-stat"><span>Waiting for doctor</span><strong id="statWaitingDoctor">0</strong></article>
+      <article class="clinical-stat clinical-stat-emergency"><span>Emergency priority</span><strong id="statEmergencies">0</strong></article>
+      <article class="clinical-stat"><span>Available beds</span><strong id="statAvailableBeds">0</strong></article>
+      <article class="clinical-stat"><span>Pending medications</span><strong id="statPendingPrescriptions">0</strong></article>
+    </div>
+
+    <nav class="clinical-tabs" aria-label="Nursing workflow">
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="intake" aria-selected="true">Patient intake</button>
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="triage" aria-selected="false">Vitals & triage</button>
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="beds" aria-selected="false">Ward beds</button>
+      <button class="btn btn-outline btn-sm" type="button" data-workspace-tab="medications" aria-selected="false">Medication rounds</button>
+    </nav>
+
+    <section class="clinical-panel" data-workspace-panel="intake">
+      <div class="clinical-workspace">
+        <div>
+          <h2>Register Patient</h2>
+          <form id="patientRegistrationForm" class="clinical-form">
+            <div class="form-group clinical-span-two">
+              <label for="patientFullName">Full name</label>
+              <input id="patientFullName" class="input-control" required maxlength="200">
+            </div>
+            <div class="form-group">
+              <label for="patientAge">Age</label>
+              <input id="patientAge" type="number" min="0" max="130" class="input-control" required>
+            </div>
+            <div class="form-group">
+              <label for="patientGender">Gender</label>
+              <select id="patientGender" class="input-control" required>
+                <option value="">Select</option>
+                <option>Female</option><option>Male</option><option>Other</option><option>Unknown</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="patientPhone">Phone</label>
+              <input id="patientPhone" type="tel" class="input-control" maxlength="40">
+            </div>
+            <div class="form-group">
+              <label for="patientEmergencyContact">Emergency contact</label>
+              <input id="patientEmergencyContact" class="input-control" maxlength="120">
+            </div>
+            <div class="form-group clinical-span-two">
+              <label for="patientInsurance">Insurance ID</label>
+              <input id="patientInsurance" class="input-control" maxlength="100">
+            </div>
+            <div class="form-group clinical-span-two">
+              <label for="patientComplaint">Chief complaint</label>
+              <textarea id="patientComplaint" class="input-control" rows="3" required maxlength="2000"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Register and add to triage</button>
+          </form>
+        </div>
+        <div>
+          <h2>Active Patients</h2>
+          <div id="nursePatientList" class="clinical-list"><p class="clinical-empty">Loading patients…</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="clinical-panel" data-workspace-panel="triage" hidden>
+      <h2>Record Vitals & Triage</h2>
+      <form id="triageForm" class="clinical-form">
+        <div class="form-group clinical-span-two">
+          <label for="triagePatient">Patient</label>
+          <select id="triagePatient" class="input-control" required></select>
+        </div>
+        <div class="form-group">
+          <label for="vitalBloodPressure">Blood pressure</label>
+          <input id="vitalBloodPressure" class="input-control" placeholder="120/80">
+        </div>
+        <div class="form-group">
+          <label for="vitalHeartRate">Heart rate (bpm)</label>
+          <input id="vitalHeartRate" type="number" min="20" max="250" class="input-control">
+        </div>
+        <div class="form-group">
+          <label for="vitalTemperature">Temperature (°C)</label>
+          <input id="vitalTemperature" type="number" min="25" max="45" step="0.1" class="input-control">
+        </div>
+        <div class="form-group">
+          <label for="vitalSpo2">SpO₂ (%)</label>
+          <input id="vitalSpo2" type="number" min="0" max="100" class="input-control">
+        </div>
+        <div class="form-group">
+          <label for="vitalWeight">Weight (kg)</label>
+          <input id="vitalWeight" type="number" min="0" max="500" step="0.1" class="input-control">
+        </div>
+        <div class="form-group">
+          <label for="triagePriority">Triage priority</label>
+          <select id="triagePriority" class="input-control" required>
+            <option value="routine">Routine</option>
+            <option value="urgent">Urgent</option>
+            <option value="emergency">Emergency</option>
+          </select>
+        </div>
+        <div class="form-group clinical-span-two">
+          <label for="vitalNotes">Nursing notes</label>
+          <textarea id="vitalNotes" class="input-control" rows="3" maxlength="2000"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Save vitals and send to doctor queue</button>
+      </form>
+    </section>
+
+    <section class="clinical-panel" data-workspace-panel="beds" hidden>
+      <h2>Ward & Bed Assignment</h2>
+      <p class="clinical-muted">Assign or transfer an active patient. Occupied beds cannot be reassigned to another patient.</p>
+      <form id="bedAssignmentForm" class="clinical-form">
+        <div class="form-group">
+          <label for="bedPatient">Patient</label>
+          <select id="bedPatient" class="input-control" required></select>
+        </div>
+        <div class="form-group">
+          <label for="nurseBedSelect">Available bed</label>
+          <select id="nurseBedSelect" class="input-control" required></select>
+        </div>
+        <button type="submit" class="btn btn-primary">Assign / transfer bed</button>
+      </form>
+      <h3 class="clinical-subheading">Current bed board</h3>
+      <div id="nurseBedBoard" class="clinical-list"></div>
+    </section>
+
+    <section class="clinical-panel" data-workspace-panel="medications" hidden>
+      <h2>Medication Administration Record</h2>
+      <p class="clinical-muted">Confirm each medication after it has been administered to the patient.</p>
+      <div id="pendingMedicationList" class="clinical-list"><p class="clinical-empty">Loading pending prescriptions…</p></div>
+    </section>
+  </main>
+
+  <div id="patientChartModal" class="clinical-modal" hidden>
+    <section class="clinical-modal-card" role="dialog" aria-modal="true" aria-labelledby="patientChartTitle">
+      <div class="clinical-modal-heading">
+        <h2 id="patientChartTitle">Patient Chart</h2>
+        <button id="closePatientChart" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div id="patientChartContent" class="clinical-chart-content"></div>
+    </section>
+  </div>
+  <script src="/js/clinical.js"></script>
+</body>
+</html>
