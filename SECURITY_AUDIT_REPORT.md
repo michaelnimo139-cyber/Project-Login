@@ -88,9 +88,9 @@ This audit reviewed the Hospital Management System's authentication backend and 
 **Status: ❌ MISSING**
 
 **Current State:**
-- `backup.js` performs local file copy to `backups/` directory only (lines 26-32)
+- `backup.js` can export Turso databases to a local `backups/` directory when run manually
 - No AWS SDK imports or S3 client initialization
-- Express route in `routes/hospitalRoutes.js` lines 126-133 executes local backup script via `child_process.exec`
+- `POST /hospital/admin/backup` exports live Turso tables as a downloadable JSON snapshot; it does not upload to S3
 - Missing environment variables: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET_NAME`
 - Missing `@aws-sdk/client-s3` dependency in `package.json`
 
@@ -104,7 +104,6 @@ To fulfill this requirement, the following would need to be added:
    - Read database file as stream
    - Upload to S3 using `PutObjectCommand` with appropriate key
    - Handle success/error responses
-4. Update Express route to use modular backup function instead of `exec()`
 
 **Note**: As this was not present in the original codebase and requires infrastructure setup, it is marked as missing. The local backup functionality remains intact and functional.
 

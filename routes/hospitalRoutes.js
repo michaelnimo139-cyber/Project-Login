@@ -10,7 +10,6 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const { db, withTransaction } = require('../database/db');
 const { logSecurityEvent } = require('../utils/logger');
 const { deletedDb } = require('../database/deletedDb');
-const { exec } = require('child_process');
 
 const TRIAGE_PRIORITIES = ['routine', 'urgent', 'emergency'];
 
@@ -700,23 +699,61 @@ router.get('/admin/reports', requireAuth, requireRole(['admin', 'auditor']), asy
 
 /**
  * 5. ADMIN DATABASE BACKUP TRIGGER BUTTON
- * Executes the backup script programmatically from the UI
+ * Exports a JSON snapshot directly from the live database.
  */
-router.post('/admin/backup', requireAuth, requireRole(['admin']), (req, res) => {
-    if (process.env.VERCEL) {
-        return res.status(501).json({
+router.post('/admin/backup', requireAuth, requireRole(['admin']), async (req, res) => {
+    try {
+        const tableResult = await db.execute({
+            sql: `SELECT name FROM sqlite_master
+                  WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+                  ORDER BY name`
+        });
+        const tableNames = tableResult.rows.map(row => row.name);
+        const tables = Object.create(null);
+        const recordCounts = Object.create(null);
+
+        for (const tableName of tableNames) {
+            const escapedName = tableName.replace(/"/g, '""');
+            const result = await db.execute({ sql: `SELECT * FROM "${escapedName}"` });
+            tables[tableName] = result.rows;
+            recordCounts[tableName] = result.rows.length;
+        }
+
+        const exportedAt = new Date().toISOString();
+        await db.execute({
+            sql: `INSERT INTO audit_logs (user_id, username, event_type, ip_address, status, details, timestamp)
+                  VALUES (?, ?, 'DATABASE_BACKUP_CREATED', ?, 'SUCCESS', ?, datetime('now'))`,
+            args: [
+                req.user.userId,
+                req.user.username,
+                req.ip || req.socket.remoteAddress,
+                `Exported snapshot of ${tableNames.length} database tables.`
+            ]
+        });
+
+        if (Object.prototype.hasOwnProperty.call(tables, 'audit_logs')) {
+            const auditLogs = await db.execute({ sql: 'SELECT * FROM "audit_logs"' });
+            tables.audit_logs = auditLogs.rows;
+            recordCounts.audit_logs = auditLogs.rows.length;
+        }
+
+        const snapshot = { exportedAt, recordCounts, tables };
+        const serializedSnapshot = JSON.stringify(snapshot, (_, value) => (
+            typeof value === 'bigint' ? value.toString() : value
+        ));
+
+        return res.status(200).json({
+            success: true,
+            message: 'Database snapshot exported successfully.',
+            snapshot: JSON.parse(serializedSnapshot)
+        });
+    } catch (err) {
+        console.error('[DATABASE_BACKUP_ERROR]', err);
+        return res.status(500).json({
             success: false,
-            message: 'Local exports are unavailable on Vercel. Configure backups through the Turso dashboard.'
+            error: 'Failed to export the database snapshot.'
         });
     }
-
-    exec('node backup.js', (error, stdout, stderr) => {
-        if (error) {
-            console.error('Backup execution failed:', stderr);
-            return res.status(500).json({ success: false, message: 'Backup snapshot failed', error: stderr });
-        }
-        res.json({ success: true, message: 'Database backup snapshot created successfully!' });
-    });
 });
 
 /**

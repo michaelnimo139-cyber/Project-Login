@@ -11,18 +11,32 @@ document.addEventListener('DOMContentLoaded', () => {
   if (backupBtn) {
     backupBtn.addEventListener('click', async () => {
       backupBtn.textContent = 'Generating Snapshot...';
+      backupBtn.disabled = true;
       try {
         const res = await fetch('/hospital/admin/backup', { method: 'POST' });
         const data = await res.json();
-        if (data.success) {
-          showAdminAlert(data.message, 'success');
-        } else {
-          showAdminAlert('Backup failed: ' + (data.error || 'Unknown error'), 'danger');
+        if (!res.ok || !data.success || !data.snapshot) {
+          throw new Error(data.error || data.message || 'The server could not create a backup snapshot.');
         }
+
+        const backupDate = data.snapshot.exportedAt.slice(0, 10);
+        const blob = new Blob([JSON.stringify(data.snapshot, null, 2)], { type: 'application/json' });
+        const downloadUrl = URL.createObjectURL(blob);
+        const downloadLink = document.createElement('a');
+        downloadLink.href = downloadUrl;
+        downloadLink.download = `hms-backup-${backupDate}.json`;
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        downloadLink.remove();
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+
+        showAdminAlert('Database backup downloaded successfully.', 'success');
       } catch (err) {
-        showAdminAlert('Server error during backup request.', 'danger');
+        console.error('[ADMIN_BACKUP_ERROR]', err);
+        showAdminAlert(`Backup failed: ${err.message || 'Server error during backup request.'}`, 'danger');
       } finally {
         backupBtn.textContent = '📥 Trigger Database Backup Snapshot';
+        backupBtn.disabled = false;
       }
     });
   }

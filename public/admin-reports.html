@@ -131,16 +131,26 @@
             try {
                 const res = await fetch('/hospital/admin/backup', { method: 'POST' });
                 const data = await res.json();
-                if (data.success) {
+                if (res.ok && data.success && data.snapshot) {
+                    const backupDate = data.snapshot.exportedAt.slice(0, 10);
+                    const blob = new Blob([JSON.stringify(data.snapshot, null, 2)], { type: 'application/json' });
+                    const downloadUrl = URL.createObjectURL(blob);
+                    const downloadLink = document.createElement('a');
+                    downloadLink.href = downloadUrl;
+                    downloadLink.download = `hms-backup-${backupDate}.json`;
+                    document.body.appendChild(downloadLink);
+                    downloadLink.click();
+                    downloadLink.remove();
+                    setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
                     msgEl.style.color = 'green';
-                    msgEl.textContent = '✅ ' + data.message;
+                    msgEl.textContent = '✅ Database backup downloaded successfully.';
                 } else {
-                    msgEl.style.color = 'red';
-                    msgEl.textContent = '❌ Backup failed: ' + data.error;
+                    throw new Error(data.error || data.message || 'The server could not create a backup snapshot.');
                 }
             } catch (err) {
+                console.error('[ADMIN_BACKUP_ERROR]', err);
                 msgEl.style.color = 'red';
-                msgEl.textContent = '❌ Server error during backup request.';
+                msgEl.textContent = '❌ Backup failed: ' + (err.message || 'Server error during backup request.');
             }
         }
 

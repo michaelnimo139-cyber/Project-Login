@@ -131,6 +131,26 @@ async function testHttpFlow() {
   }
   console.log(`       Admin authorized! Total registered users in system: ${adminOverviewRes.json.users.length}`);
 
+  // Verify administrator backups export live database tables and are audited.
+  const backupRes = await request('/hospital/admin/backup', {
+    method: 'POST',
+    headers: { Cookie: sessionCookie }
+  });
+  assert.strictEqual(backupRes.status, 200, `Database backup failed: ${backupRes.body}`);
+  assert.strictEqual(backupRes.json.success, true);
+  assert.ok(backupRes.json.snapshot.exportedAt);
+  assert.ok(backupRes.json.snapshot.tables.users);
+  assert.ok(backupRes.json.snapshot.tables.patients);
+  assert.ok(backupRes.json.snapshot.tables.appointments);
+  assert.strictEqual(
+    backupRes.json.snapshot.recordCounts.users,
+    backupRes.json.snapshot.tables.users.length
+  );
+  assert.ok(backupRes.json.snapshot.tables.audit_logs.some(log => (
+    log.event_type === 'DATABASE_BACKUP_CREATED' && log.status === 'SUCCESS'
+  )));
+  console.log('       Database backup exported live tables and recorded its success in audit logs.');
+
   // 5. Test Normal User Login & RBAC Rejection
   console.log('[E2E 5] Testing Normal User Login (student@example.com / UserPass@2026)...');
   const userLoginRes = await request('/api/auth/login', {
