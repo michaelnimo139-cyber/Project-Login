@@ -224,14 +224,15 @@ router.post('/login', async (req, res) => {
     });
 
     // Asynchronously dispatch OTP via Nodemailer SMTP to user's registered email
-    sendOtpEmail({
+    const mailResult = await sendOtpEmail({
       to: user.email,
       username: user.username,
       otp: rawOtp,
       expiryMinutes: OTP_EXPIRY_MS / 60000
-    }).catch(err => {
-      console.error('[AUTH_LOGIN_MAIL_ERROR] Failed to send OTP email:', err.message);
     });
+    if (mailResult && mailResult.error) {
+      console.error('[AUTH_LOGIN_MAIL_ERROR] Failed to send OTP email:', mailResult.error);
+    }
 
     // Console output for development and visual auditing
     console.log(`\n==================================================`);
@@ -447,15 +448,16 @@ router.post('/resend-otp', async (req, res) => {
 
     await twoFactorRepo.createPending2FA(user.id, tempToken, hashedOtp, OTP_EXPIRY_MS);
 
-    // Asynchronously dispatch new OTP via Nodemailer SMTP
-    sendOtpEmail({
+    // Await OTP resend dispatch so Vercel does not freeze the function before Resend finishes
+    const resendMailResult = await sendOtpEmail({
       to: user.email,
       username: user.username,
       otp: rawOtp,
       expiryMinutes: OTP_EXPIRY_MS / 60000
-    }).catch(err => {
-      console.error('[AUTH_RESEND_MAIL_ERROR] Failed to resend OTP email:', err.message);
     });
+    if (resendMailResult && resendMailResult.error) {
+      console.error('[AUTH_RESEND_MAIL_ERROR] Failed to resend OTP email:', resendMailResult.error);
+    }
 
     console.log(`\n[2FA RESEND] Recipient: ${user.username} <${user.email}> | New OTP: [ ${rawOtp} ]\n`);
 
