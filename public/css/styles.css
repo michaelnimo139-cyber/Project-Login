@@ -268,6 +268,23 @@ label {
   100% { border-color: #6366f1; box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
 }
 
+.credentials-box {
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-top: 1.5rem;
+}
+
+.credentials-box-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.6rem;
+}
+
 .otp-simulator-title {
   display: flex;
   align-items: center;
@@ -301,60 +318,6 @@ label {
   font-size: 0.75rem;
   color: #94a3b8;
   text-align: center;
-}
-
-/* Test Credentials Pill Bar */
-.credentials-box {
-  background: #0f172a;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  padding: 1rem;
-  margin-top: 1.5rem;
-}
-
-.credentials-box-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 0.6rem;
-}
-
-.cred-pills {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.cred-pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #1e293b;
-  border: 1px solid #475569;
-  border-radius: 6px;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.cred-pill:hover {
-  border-color: var(--primary);
-  background: rgba(79, 70, 229, 0.1);
-}
-
-.cred-pill-role {
-  font-weight: 700;
-}
-
-.cred-pill-role.admin { color: #f43f5e; }
-.cred-pill-role.user { color: #38bdf8; }
-
-.cred-pill-details {
-  color: #cbd5e1;
-  font-family: monospace;
 }
 
 /* Navigation / Header for Dashboards */

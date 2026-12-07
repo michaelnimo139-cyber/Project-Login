@@ -85,41 +85,6 @@
         <span style="color: #f1f5f9; font-weight: 600;">Sign in with Google</span>
       </a>
 
-      <!-- Testing Credentials Quick-Fill helper -->
-      <div class="credentials-box" style="margin-top: 1.5rem; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(129, 140, 248, 0.2); padding: 1rem; border-radius: 8px;">
-        <div class="credentials-box-title" style="font-size: 0.85rem; font-weight: 600; color: #818cf8; margin-bottom: 0.75rem;">⚡ Demo Credentials Reference</div>
-        <div class="cred-pills" style="display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.8rem;">
-          <div class="cred-pill" onclick="quickFill('michaelnimo139@gmail', 'nimo@139')" style="background: rgba(30, 41, 59, 0.8); padding: 0.5rem 0.75rem; border-radius: 6px; border-left: 3px solid #f43f5e; cursor: pointer;">
-            <div>
-              <span class="cred-pill-role admin">ADMIN</span>
-              <span style="font-size: 0.75rem; color: #94a3b8; margin-left: 6px;">(Full Access)</span>
-            </div>
-            <div class="cred-pill-details">michaelnimo139@gmail</div>
-          </div>
-          <div class="cred-pill" onclick="quickFill('smith@hospital.com', 'DoctorPass@2026')" style="background: rgba(30, 41, 59, 0.8); padding: 0.5rem 0.75rem; border-radius: 6px; border-left: 3px solid #38bdf8; cursor: pointer;">
-            <div>
-              <span class="cred-pill-role doctor">DOCTOR</span>
-              <span style="font-size: 0.75rem; color: #94a3b8; margin-left: 6px;">(Doctor Access)</span>
-            </div>
-            <div class="cred-pill-details">smith@hospital.com</div>
-          </div>
-          <div class="cred-pill" onclick="quickFill('nurse@hospital.com', 'NursePass@2026')" style="background: rgba(30, 41, 59, 0.8); padding: 0.5rem 0.75rem; border-radius: 6px; border-left: 3px solid #10b981; cursor: pointer;">
-            <div>
-              <span class="cred-pill-role nurse">NURSE</span>
-              <span style="font-size: 0.75rem; color: #94a3b8; margin-left: 6px;">(Nurse Access)</span>
-            </div>
-            <div class="cred-pill-details">nurse@hospital.com</div>
-          </div>
-          <div class="cred-pill" onclick="quickFill('student@example.com', 'UserPass@2026')" style="background: rgba(30, 41, 59, 0.8); padding: 0.5rem 0.75rem; border-radius: 6px; border-left: 3px solid #a855f7; cursor: pointer;">
-            <div>
-              <span class="cred-pill-role patient">PATIENT</span>
-              <span style="font-size: 0.75rem; color: #94a3b8; margin-left: 6px;">(Patient Access)</span>
-            </div>
-            <div class="cred-pill-details">student@example.com</div>
-          </div>
-        </div>
-      </div>
-
       <div class="auth-footer">
         Don't have an account? <a href="/register.html" class="auth-link">Register here</a>
       </div>
@@ -127,12 +92,5 @@
   </div>
 
   <script src="/js/auth.js"></script>
-  <script>
-    function quickFill(user, pass) {
-      document.getElementById('identifier').value = user;
-      document.getElementById('password').value = pass;
-      showAlert('Test credentials autofilled! Click "Sign In & Proceed to 2FA".', 'info');
-    }
-  </script>
 </body>
 </html>
